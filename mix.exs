@@ -19,7 +19,7 @@ defmodule AshPki.MixProject do
       docs: docs(),
       aliases: aliases(),
       dialyzer: [
-        plt_add_apps: [:mix, :ex_unit, :plug, :public_key, :crypto, :ssl],
+        plt_add_apps: [:mix, :ex_unit, :plug, :public_key, :crypto, :ssl, :credo],
         plt_core_path: "priv/plts",
         plt_local_path: "priv/plts",
         ignore_warnings: ".dialyzer_ignore.exs",
@@ -79,9 +79,11 @@ defmodule AshPki.MixProject do
       {:jason, "~> 1.4"},
       {:nimble_csv, "~> 1.3"},
       {:igniter, "~> 0.9", optional: true},
+      # Optional so that it is compiled before ash_pki wherever a project
+      # has it: `AshPki.Credo.NoAuthorizeFalse` only exists when Credo does.
+      {:credo, "~> 1.7", optional: true, runtime: false},
 
       # Dev / test
-      {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.40", only: [:dev], runtime: false},
       {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
