@@ -15,9 +15,7 @@ defmodule Mix.Tasks.AshPki.InstallTest do
       :certificate,
       :certificate_authority,
       :revocation_list,
-      :enrollment_token,
-      :key_strategy,
-      :trust_store
+      :enrollment_token
     ]
 
     snapshot =
@@ -82,15 +80,12 @@ defmodule Mix.Tasks.AshPki.InstallTest do
   end
 
   describe "config" do
-    test "configures the software key strategy in config.exs" do
+    test "does not write a global key strategy (it is a per-CA attribute)" do
       result =
         setup_project()
         |> Igniter.compose_task("ash_pki.install", [])
 
-      diff = diff(result, only: "config/config.exs")
-      assert diff =~ ":ash_pki"
-      assert diff =~ "key_strategy"
-      assert diff =~ ":software"
+      refute diff(result, only: "config/config.exs") =~ "key_strategy"
     end
   end
 

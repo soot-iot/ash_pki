@@ -18,6 +18,14 @@ defmodule Mix.Tasks.AshPki.ImportCerts do
 
   Reports the number of inserted rows and any rows that were skipped
   with their (line / cert index) and reason.
+
+  The issuer is looked up in `AshPki.certificate_authority/0` and rows are
+  created in `AshPki.certificate/0`, i.e. the resources registered under
+  `config :ash_pki`. Run it against a durable data layer: with the
+  ETS-backed library defaults the CAs are reloaded from
+  `<pki-dir>/ash_pki.json` (default `priv/pki`, as written by
+  `mix ash_pki.init`) so the manifest can be validated, but the imported
+  rows are gone when the task exits.
   """
 
   use Mix.Task
@@ -30,7 +38,8 @@ defmodule Mix.Tasks.AshPki.ImportCerts do
     bundle: :string,
     cert: :string,
     vendor: :string,
-    default_vendor: :string
+    default_vendor: :string,
+    pki_dir: :string
   ]
 
   @impl Mix.Task
@@ -38,8 +47,7 @@ defmodule Mix.Tasks.AshPki.ImportCerts do
     Mix.Task.run("app.start")
     {opts, _} = OptionParser.parse!(args, strict: @switches)
 
-    issuer_name = Keyword.fetch!(opts, :issuer)
-    {:ok, issuer} = AshPki.CertificateAuthority.get_by_name(issuer_name, actor: issuer_actor())
+    issuer = fetch_issuer!(Keyword.fetch!(opts, :issuer), opts)
 
     sources =
       [
@@ -56,11 +64,30 @@ defmodule Mix.Tasks.AshPki.ImportCerts do
     end
   end
 
+  defp fetch_issuer!(issuer_name, opts) do
+    ca_module = AshPki.certificate_authority()
+
+    if AshPki.Persistence.ephemeral?(ca_module) do
+      _ =
+        AshPki.Persistence.load!(Keyword.get(opts, :pki_dir, "priv/pki"),
+          certificate_authority: ca_module
+        )
+    end
+
+    case ca_module.get_by_name(issuer_name, actor: issuer_actor()) do
+      {:ok, issuer} -> issuer
+      {:error, _} -> Mix.raise("no certificate authority named #{inspect(issuer_name)}")
+    end
+  end
+
   defp do_import(issuer, :csv, path, opts) do
     csv = File.read!(path)
 
     {:ok, %{inserted: n, errors: errors}} =
-      Bulk.import_csv(issuer.id, csv, default_vendor: Keyword.get(opts, :default_vendor))
+      Bulk.import_csv(issuer.id, csv,
+        certificate: AshPki.certificate(),
+        default_vendor: Keyword.get(opts, :default_vendor, "custom")
+      )
 
     report(n, errors)
   end
@@ -69,7 +96,10 @@ defmodule Mix.Tasks.AshPki.ImportCerts do
     bundle = File.read!(path)
 
     {:ok, %{inserted: n, errors: errors}} =
-      Bulk.import_pem_bundle(issuer.id, bundle, vendor: Keyword.get(opts, :vendor, "custom"))
+      Bulk.import_pem_bundle(issuer.id, bundle,
+        certificate: AshPki.certificate(),
+        vendor: Keyword.get(opts, :vendor, "custom")
+      )
 
     report(n, errors)
   end
@@ -78,7 +108,7 @@ defmodule Mix.Tasks.AshPki.ImportCerts do
     pem = File.read!(path)
     metadata = %{"vendor" => Keyword.get(opts, :vendor, "custom")}
 
-    case AshPki.Certificate.import_certificate(issuer.id, pem, %{metadata: metadata},
+    case AshPki.certificate().import_certificate(issuer.id, pem, %{metadata: metadata},
            actor: issuer_actor()
          ) do
       {:ok, cert} ->

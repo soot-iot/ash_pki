@@ -14,6 +14,11 @@ defmodule Mix.Tasks.AshPki.Gen.Cert do
                           [--validity-days 365] \\
                           [--san dns:client-001.local --san uri:spiffe://example/client-001]
 
+  The issuer is looked up in `AshPki.certificate_authority/0` and the
+  certificate row is created in `AshPki.certificate/0`. When the CA
+  resource is ETS-backed, the CAs written by `mix ash_pki.init` are first
+  reloaded from `<out>/ash_pki.json`.
+
   Note: this task writes private key material to disk. Use only for
   bootstrap and one-off operator-issued certs. Production clients should
   generate their own keypair locally and submit a CSR rather than receiving
@@ -46,11 +51,16 @@ defmodule Mix.Tasks.AshPki.Gen.Cert do
     validity_days = Keyword.get(opts, :validity_days, 365)
     sans = opts |> Keyword.get_values(:san) |> Enum.map(&parse_san/1)
 
-    _ = AshPki.Persistence.load!(out)
+    ca_module = AshPki.certificate_authority()
+    cert_module = AshPki.certificate()
+
+    if AshPki.Persistence.ephemeral?(ca_module) do
+      _ = AshPki.Persistence.load!(out, certificate_authority: ca_module)
+    end
 
     actor = AshPki.Actors.system(:issuer)
 
-    {:ok, ca} = AshPki.CertificateAuthority.get_by_name(issuer_name, actor: actor)
+    {:ok, ca} = ca_module.get_by_name(issuer_name, actor: actor)
 
     File.mkdir_p!(out)
 
@@ -59,7 +69,7 @@ defmodule Mix.Tasks.AshPki.Gen.Cert do
     csr_pem = X509.CSR.to_pem(csr)
 
     {:ok, cert} =
-      AshPki.Certificate.issue(
+      cert_module.issue(
         ca.id,
         csr_pem,
         %{

@@ -2,7 +2,7 @@ defmodule Mix.Tasks.AshPki.Install.Docs do
   @moduledoc false
 
   def short_doc do
-    "Installs ash_pki: registers AshPki.Domain, generates AshPostgres-backed resources, seeds priv/pki and software key strategy"
+    "Installs ash_pki: registers AshPki.Domain, generates AshPostgres-backed resources, creates priv/pki"
   end
 
   def example do
@@ -35,14 +35,16 @@ defmodule Mix.Tasks.AshPki.Install.Docs do
     `AshPki.Resource.<Name>` extension and (for the three resources
     with sibling references) declares the relationship targets via the
     `pki do … end` block. The four modules are then registered in
-    `config/config.exs` under `:ash_pki, <key>:` so the rest of
-    ash_pki picks them up at boot. Operators own the generated files
+    `config/config.exs` under `:ash_pki, <key>:`, which is what
+    `AshPki.certificate_authority/0` and friends (and through them the
+    `mix ash_pki.*` tasks) resolve. Operators own the generated files
     post-install — edit `postgres do … end` blocks, add custom
     actions, etc. as needed.
 
     The installer also creates `priv/pki/.gitkeep` (the on-disk trust
-    material output dir), configures the `:software` key strategy in
-    `config/config.exs`, and imports the `:ash_pki` formatter rules.
+    material output dir) and imports the `:ash_pki` formatter rules.
+    The key strategy is not configured here: it is a per-CA attribute
+    (`key_strategy`, default `:software`), not application config.
 
     Composed by `mix soot.install`; can also be run standalone.
 
@@ -99,7 +101,6 @@ if Code.ensure_loaded?(Igniter) do
       |> compose_ash_postgres()
       |> generate_consumer_resources()
       |> register_consumer_resources()
-      |> configure_key_strategy()
       |> create_pki_dir_placeholder()
       |> note_next_steps()
     end
@@ -343,16 +344,6 @@ if Code.ensure_loaded?(Igniter) do
 
     defp otp_app(igniter), do: Igniter.Project.Application.app_name(igniter)
 
-    defp configure_key_strategy(igniter) do
-      Igniter.Project.Config.configure(
-        igniter,
-        "config.exs",
-        :ash_pki,
-        [:key_strategy],
-        :software
-      )
-    end
-
     defp create_pki_dir_placeholder(igniter) do
       Igniter.create_new_file(
         igniter,
@@ -381,8 +372,8 @@ if Code.ensure_loaded?(Igniter) do
 
         priv/pki/.gitkeep                            Trust material output dir
 
-      Dev/test config sets `:ash_pki, :key_strategy` to `:software`.
-      Switch to `:pkcs11` in `config/runtime.exs` for production HSMs.
+      CAs created by `mix ash_pki.init` use the `:software` key
+      strategy (private key stored in the CA row's key descriptor).
 
       Next steps:
 
@@ -402,7 +393,7 @@ else
     def run(_argv) do
       Mix.shell().error("""
       The task `ash_pki.install` requires igniter. Add
-      `{:igniter, "~> 0.6"}` to your project deps and try again, or
+      `{:igniter, "~> 0.9"}` to your project deps and try again, or
       invoke via:
 
           mix igniter.install ash_pki

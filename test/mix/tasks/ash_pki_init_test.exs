@@ -40,4 +40,50 @@ defmodule Mix.Tasks.AshPki.InitTest do
     chain = [X509.Certificate.to_der(inter), X509.Certificate.to_der(leaf)]
     assert {:ok, _} = :public_key.pkix_path_validation(X509.Certificate.to_der(root), chain, [])
   end
+
+  describe "with resources registered under config :ash_pki" do
+    alias AshPki.Test.Custom
+
+    setup do
+      reset = fn ->
+        for resource <- [Custom.CertificateAuthority, Custom.Certificate],
+            :ets.whereis(resource) != :undefined,
+            do: :ets.delete_all_objects(resource)
+      end
+
+      reset.()
+      Application.put_env(:ash_pki, :certificate_authority, Custom.CertificateAuthority)
+      Application.put_env(:ash_pki, :certificate, Custom.Certificate)
+
+      on_exit(fn ->
+        Application.delete_env(:ash_pki, :certificate_authority)
+        Application.delete_env(:ash_pki, :certificate)
+        reset.()
+      end)
+    end
+
+    test "init and gen.cert create their rows in the registered resources", %{out: out} do
+      Mix.shell(Mix.Shell.Quiet)
+      Mix.Tasks.AshPki.Init.run(["--out", out])
+
+      assert {:ok, []} = Ash.read(AshPki.CertificateAuthority, authorize?: false)
+      assert {:ok, cas} = Ash.read(Custom.CertificateAuthority, authorize?: false)
+      assert cas |> Enum.map(& &1.name) |> Enum.sort() == ["intermediate", "root"]
+
+      Mix.Tasks.AshPki.Gen.Cert.run([
+        "--issuer",
+        "intermediate",
+        "--subject",
+        "/CN=custom-device",
+        "--name",
+        "custom-device",
+        "--out",
+        out
+      ])
+
+      assert {:ok, []} = Ash.read(AshPki.Certificate, authorize?: false)
+      assert {:ok, certs} = Ash.read(Custom.Certificate, authorize?: false)
+      assert Enum.any?(certs, &(&1.subject_dn =~ "CN=custom-device"))
+    end
+  end
 end

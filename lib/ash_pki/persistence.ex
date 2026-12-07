@@ -4,8 +4,9 @@ defmodule AshPki.Persistence do
 
   Real deployments should run `ash_pki` against AshPostgres (or another
   durable data layer); the resources are unchanged. This module exists so
-  the in-repo `mix ash_pki.*` tasks can share state across BEAM invocations
-  without forcing a Postgres dependency for a smoke-test demo.
+  the `mix ash_pki.*` tasks can share state across BEAM invocations
+  without forcing a Postgres dependency for a smoke-test demo. The tasks
+  only use it when the CA resource is ETS-backed (see `ephemeral?/1`).
 
   Layout: a single JSON file per directory, listing CAs and their
   descriptors. Certificates are not persisted here — the issuer cert+key is
@@ -16,6 +17,13 @@ defmodule AshPki.Persistence do
   @default_ca AshPki.CertificateAuthority
 
   require Ash.Query
+
+  @doc """
+  Whether `resource` keeps its rows in ETS, i.e. loses them when the BEAM
+  exits and needs the manifest to carry CAs from one `mix` run to the next.
+  """
+  @spec ephemeral?(module()) :: boolean()
+  def ephemeral?(resource), do: Ash.DataLayer.data_layer(resource) == Ash.DataLayer.Ets
 
   @doc """
   Dump every active CA to `<dir>/ash_pki.json`.
@@ -61,8 +69,8 @@ defmodule AshPki.Persistence do
   end
 
   @doc """
-  Load the manifest from `<dir>` and re-insert rows into the ETS data
-  layer. Idempotent: rows that already match an id are upserted.
+  Load the manifest from `<dir>` and re-insert rows into the data
+  layer. Idempotent: rows that already match an id are updated in place.
 
   Options:
 
@@ -89,7 +97,7 @@ defmodule AshPki.Persistence do
   end
 
   defp insert_ca(ca_module, payload) do
-    Ash.Seed.seed!(ca_module, %{
+    Ash.Seed.upsert!(ca_module, %{
       id: payload["id"],
       name: payload["name"],
       role: parse_role(payload["role"]),

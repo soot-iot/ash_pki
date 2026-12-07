@@ -67,6 +67,17 @@ defmodule AshPki.PersistenceTest do
     assert restored.certificate_pem == original.certificate_pem
   end
 
+  test "load! is idempotent when the rows already exist", %{dir: dir} do
+    original = Factories.fresh_root!("loaded-twice")
+    :ok = Persistence.dump!(dir)
+
+    :ok = Persistence.load!(dir)
+    :ok = Persistence.load!(dir)
+
+    assert {:ok, [restored]} = Ash.read(AshPki.CertificateAuthority, authorize?: false)
+    assert restored.id == original.id
+  end
+
   test "load! returns :not_found when the manifest is missing", %{dir: dir} do
     File.rm_rf!(dir)
     File.mkdir_p!(dir)
