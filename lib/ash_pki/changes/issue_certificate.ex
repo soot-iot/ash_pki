@@ -21,7 +21,8 @@ defmodule AshPki.Changes.IssueCertificate do
            true <- X509.CSR.valid?(csr) || {:error, :invalid_csr_signature},
            {:ok, issuer_cert} <- X509.Certificate.from_pem(issuer.certificate_pem),
            strategy <- AshPki.key_strategy(issuer.key_strategy),
-           extensions <- build_extensions(san_overrides),
+           extensions =
+             build_extensions(san_overrides) ++ AshPki.crl_distribution_point_extension(issuer_id),
            {:ok, cert} <-
              strategy.sign_csr(issuer.key_descriptor, csr, issuer_cert,
                template: template,

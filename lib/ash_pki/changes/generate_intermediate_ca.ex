@@ -26,7 +26,7 @@ defmodule AshPki.Changes.GenerateIntermediateCA do
            parent_strategy = AshPki.key_strategy(parent.key_strategy),
            {:ok, cert} <-
              parent_strategy.sign_csr(parent.key_descriptor, csr, parent_cert,
-               template: CAAttributes.subordinate_template(parent_cert),
+               template: CAAttributes.subordinate_template(parent, parent_cert),
                validity_days: validity_days
              ) do
         CAAttributes.put(changeset, cert, descriptor, :intermediate, parent_id)

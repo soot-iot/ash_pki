@@ -48,9 +48,10 @@ defmodule AshPki.Changes.CAAttributes do
   @doc """
   Template for a subordinate CA certificate: the library's `:ca` template
   with the path length constraint one below the parent's, so the limit
-  set at the root holds all the way down.
+  set at the root holds all the way down, and the parent's CRL
+  distribution point when one is configured.
   """
-  def subordinate_template(parent_cert) do
+  def subordinate_template(parent, parent_cert) do
     path_length =
       case PKI.path_length_constraint(parent_cert) do
         nil -> 0
@@ -58,9 +59,9 @@ defmodule AshPki.Changes.CAAttributes do
       end
 
     X509.Certificate.Template.new(:ca,
-      extensions: [
-        basic_constraints: X509.Certificate.Extension.basic_constraints(true, path_length)
-      ]
+      extensions:
+        [basic_constraints: X509.Certificate.Extension.basic_constraints(true, path_length)] ++
+          AshPki.crl_distribution_point_extension(parent.id)
     )
   end
 end

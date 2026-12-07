@@ -27,21 +27,72 @@ defmodule AshPki do
   def key_strategy(:imported), do: AshPki.KeyStrategy.Imported
   def key_strategy(:pkcs11), do: AshPki.KeyStrategy.PKCS11
 
-  @doc "Resource module for `Certificate` (operator override or library default)."
-  @spec certificate() :: module()
-  def certificate, do: Application.get_env(:ash_pki, :certificate, AshPki.Certificate)
+  @doc """
+  The URL at which the CRL of the CA with id `ca_id` is published, or
+  `nil` when no base URL is configured.
 
-  @doc "Resource module for `CertificateAuthority` (operator override or library default)."
+      config :ash_pki, crl_base_url: "https://pki.example.com/crl"
+
+  With that set, `"https://pki.example.com/crl/<ca id>.crl"` is written
+  into the CRL distribution point extension of every certificate the CA
+  issues (leaf certificates and subordinate CA certificates). It is the
+  path `AshPki.Plug.CRL` serves when mounted at the base URL. The value
+  is read when a certificate is issued, so it can come from
+  `config/runtime.exs`. Certificates issued while it was unset carry no
+  distribution point.
+  """
+  @spec crl_distribution_point(String.t()) :: String.t() | nil
+  def crl_distribution_point(ca_id) do
+    case Application.get_env(:ash_pki, :crl_base_url) do
+      base when is_binary(base) and base != "" ->
+        String.trim_trailing(base, "/") <> "/" <> to_string(ca_id) <> ".crl"
+
+      _ ->
+        nil
+    end
+  end
+
+  @doc false
+  # Extension keyword for X509 templates; empty when nothing is configured.
+  def crl_distribution_point_extension(ca_id) do
+    case crl_distribution_point(ca_id) do
+      nil -> []
+      url -> [crl_distribution_points: X509.Certificate.Extension.crl_distribution_points([url])]
+    end
+  end
+
+  @doc """
+  Resource module for `CertificateAuthority`: `config :ash_pki,
+  certificate_authority: MyApp.CertificateAuthority`, or the library
+  default.
+  """
   @spec certificate_authority() :: module()
   def certificate_authority,
     do: Application.get_env(:ash_pki, :certificate_authority, AshPki.CertificateAuthority)
 
-  @doc "Resource module for `RevocationList` (operator override or library default)."
-  @spec revocation_list() :: module()
-  def revocation_list,
-    do: Application.get_env(:ash_pki, :revocation_list, AshPki.RevocationList)
+  @doc """
+  Resource module for `Certificate`: `config :ash_pki, certificate:`
+  when set, otherwise the `certificate` named in the `pki` block of
+  `certificate_authority/0`.
+  """
+  @spec certificate() :: module()
+  def certificate do
+    Application.get_env(:ash_pki, :certificate) ||
+      AshPki.Resource.CertificateAuthority.Info.pki_certificate!(certificate_authority())
+  end
 
-  @doc "Resource module for `EnrollmentToken` (operator override or library default)."
+  @doc """
+  Resource module for `RevocationList`: `config :ash_pki,
+  revocation_list:` when set, otherwise the `revocation_list` named in
+  the `pki` block of `certificate_authority/0`.
+  """
+  @spec revocation_list() :: module()
+  def revocation_list do
+    Application.get_env(:ash_pki, :revocation_list) ||
+      AshPki.Resource.CertificateAuthority.Info.pki_revocation_list!(certificate_authority())
+  end
+
+  @doc "Resource module for `EnrollmentToken` (`config :ash_pki, enrollment_token:` or the library default)."
   @spec enrollment_token() :: module()
   def enrollment_token,
     do: Application.get_env(:ash_pki, :enrollment_token, AshPki.EnrollmentToken)

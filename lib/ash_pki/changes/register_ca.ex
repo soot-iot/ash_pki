@@ -42,7 +42,8 @@ defmodule AshPki.Changes.RegisterCA do
   # caller; the strategy derives one from the certificate.
   defp descriptor(%{descriptor: nil, strategy: strategy, certificate_pem: pem})
        when is_binary(pem) do
-    if function_exported?(strategy, :import_public, 2) and not strategy.can_sign?() do
+    if not strategy.can_sign?() and Code.ensure_loaded?(strategy) and
+         function_exported?(strategy, :import_public, 2) do
       strategy.import_public(pem, [])
     else
       {:error, :missing_key_descriptor}
@@ -83,7 +84,7 @@ defmodule AshPki.Changes.RegisterCA do
          parent_strategy = AshPki.key_strategy(parent.key_strategy),
          {:ok, cert} <-
            parent_strategy.sign_csr(parent.key_descriptor, csr, parent_cert,
-             template: CAAttributes.subordinate_template(parent_cert),
+             template: CAAttributes.subordinate_template(parent, parent_cert),
              validity_days: args.validity_days || 365 * 5
            ) do
       {:ok, cert, :intermediate}
