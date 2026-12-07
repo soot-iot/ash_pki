@@ -35,4 +35,22 @@ defmodule AshPki.CertificateAuthority do
       authorize_if actor_attribute_equals(:part, :crl_publisher)
     end
   end
+
+  # The key descriptor of a `:software` CA holds its private key. Only
+  # the subsystems that sign or load CAs see it; for every other actor,
+  # the admin bypass above included, the field reads as
+  # `%Ash.ForbiddenField{}`.
+  field_policies do
+    private_fields :include
+
+    field_policy :key_descriptor do
+      authorize_if actor_attribute_equals(:part, :issuer)
+      authorize_if actor_attribute_equals(:part, :crl_publisher)
+      authorize_if actor_attribute_equals(:part, :trust_loader)
+    end
+
+    field_policy :* do
+      authorize_if always()
+    end
+  end
 end

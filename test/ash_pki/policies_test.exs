@@ -55,9 +55,101 @@ defmodule AshPki.PoliciesTest do
                )
     end
 
-    test "admin can read", %{intermediate: int} do
-      assert {:ok, ^int} =
-               Ash.get(AshPki.CertificateAuthority, int.id, actor: Actors.admin())
+    test "admin can read, but not the key descriptor", %{intermediate: int} do
+      assert {:ok, read} = Ash.get(AshPki.CertificateAuthority, int.id, actor: Actors.admin())
+
+      assert read.id == int.id
+      assert read.certificate_pem == int.certificate_pem
+      assert %Ash.ForbiddenField{field: :key_descriptor} = read.key_descriptor
+    end
+  end
+
+  describe "the CA private key (key_descriptor)" do
+    test "is a private, sensitive attribute" do
+      attribute = Ash.Resource.Info.attribute(AshPki.CertificateAuthority, :key_descriptor)
+
+      assert attribute.sensitive?
+      refute attribute.public?
+
+      refute :key_descriptor in Enum.map(
+               Ash.Resource.Info.public_attributes(AshPki.CertificateAuthority),
+               & &1.name
+             )
+
+      for action <- Ash.Resource.Info.actions(AshPki.CertificateAuthority),
+          action.type in [:create, :update] do
+        refute :key_descriptor in action.accept
+      end
+    end
+
+    test "does not appear when a CA record is inspected or logged", %{root: root} do
+      assert %{"private_key_pem" => "-----BEGIN" <> _ = pem} = root.key_descriptor
+
+      inspected = inspect(root, limit: :infinity, printable_limit: :infinity)
+      refute inspected =~ "PRIVATE KEY"
+      refute inspected =~ pem
+    end
+
+    test "is not handed to an admin by any read, select or load", %{root: root} do
+      require Ash.Query
+      admin = Actors.admin()
+
+      for query <- [
+            AshPki.CertificateAuthority,
+            Ash.Query.select(AshPki.CertificateAuthority, [:key_descriptor]),
+            Ash.Query.for_read(AshPki.CertificateAuthority, :get_by_name, %{name: root.name})
+          ] do
+        assert {:ok, [_ | _] = rows} = Ash.read(query, actor: admin)
+
+        for row <- rows do
+          assert %Ash.ForbiddenField{} = row.key_descriptor
+          refute inspect(row, limit: :infinity, printable_limit: :infinity) =~ "PRIVATE KEY"
+        end
+      end
+
+      assert {:ok, loaded} = Ash.load(root, [:key_descriptor], actor: admin, reuse_values?: false)
+      assert %Ash.ForbiddenField{} = loaded.key_descriptor
+    end
+
+    test "is not in what an admin gets back from creating or changing a CA", %{root: root} do
+      admin = Actors.admin()
+
+      assert {:ok, created} =
+               AshPki.CertificateAuthority.create_root("admin-root", "/CN=admin-root", %{},
+                 actor: admin
+               )
+
+      assert %Ash.ForbiddenField{} = created.key_descriptor
+
+      assert {:ok, intermediate} =
+               AshPki.CertificateAuthority.create_intermediate(
+                 "admin-int",
+                 root.id,
+                 "/CN=admin-int",
+                 %{},
+                 actor: admin
+               )
+
+      assert %Ash.ForbiddenField{} = intermediate.key_descriptor
+
+      assert {:ok, revoked} = AshPki.CertificateAuthority.revoke(intermediate, actor: admin)
+      assert %Ash.ForbiddenField{} = revoked.key_descriptor
+    end
+
+    test "is refused to actors the resource policy refuses anyway", %{root: root} do
+      for actor <- [nil, %{type: :user}, %AshPki.Actors.System{part: :mtls_resolver}] do
+        assert {:error, %Ash.Error.Forbidden{}} =
+                 Ash.get(AshPki.CertificateAuthority, root.id, actor: actor)
+      end
+    end
+
+    test "is readable by the subsystems that sign", %{root: root} do
+      for part <- [:issuer, :crl_publisher] do
+        assert {:ok, read} =
+                 Ash.get(AshPki.CertificateAuthority, root.id, actor: Actors.system(part))
+
+        assert read.key_descriptor == root.key_descriptor
+      end
     end
   end
 

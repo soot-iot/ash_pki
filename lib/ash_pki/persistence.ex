@@ -14,7 +14,6 @@ defmodule AshPki.Persistence do
   """
 
   @manifest "ash_pki.json"
-  @default_ca AshPki.CertificateAuthority
 
   require Ash.Query
 
@@ -31,17 +30,17 @@ defmodule AshPki.Persistence do
   Options:
 
     * `:certificate_authority` — CA resource module to read from.
-      Defaults to `AshPki.CertificateAuthority`.
+      Defaults to `AshPki.certificate_authority/0`.
   """
   @spec dump!(Path.t(), keyword()) :: :ok
   def dump!(dir, opts \\ []) do
-    ca_module = Keyword.get(opts, :certificate_authority, @default_ca)
+    ca_module = Keyword.get_lazy(opts, :certificate_authority, &AshPki.certificate_authority/0)
     File.mkdir_p!(dir)
 
     cas =
       ca_module
       |> Ash.Query.filter(status == :active)
-      |> Ash.read!(actor: AshPki.Actors.system(:trust_loader))
+      |> Ash.read!(actor: AshPki.Actors.system(:issuer))
 
     payload = %{
       "version" => 1,
@@ -75,11 +74,11 @@ defmodule AshPki.Persistence do
   Options:
 
     * `:certificate_authority` — CA resource module to seed into.
-      Defaults to `AshPki.CertificateAuthority`.
+      Defaults to `AshPki.certificate_authority/0`.
   """
   @spec load!(Path.t(), keyword()) :: :ok | {:error, :not_found}
   def load!(dir, opts \\ []) do
-    ca_module = Keyword.get(opts, :certificate_authority, @default_ca)
+    ca_module = Keyword.get_lazy(opts, :certificate_authority, &AshPki.certificate_authority/0)
     path = Path.join(dir, @manifest)
 
     case File.read(path) do
