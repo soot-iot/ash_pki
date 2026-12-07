@@ -17,15 +17,14 @@ defmodule AshPki.TrustStore do
   own. CA rows that are `:rotated` or `:revoked` take no part at all, so
   everything issued below them stops validating.
 
-  Operators with their own `CertificateAuthority` resource pass it via
-  the `:certificate_authority` option:
+  The CA rows are read from `AshPki.certificate_authority/0`, the
+  resource registered under `config :ash_pki, certificate_authority:`.
+  A different resource can be named per call:
 
       AshPki.TrustStore.trust_anchors(certificate_authority: MyApp.CertificateAuthority)
   """
 
   alias AshPki.PKI
-
-  @default_ca AshPki.CertificateAuthority
 
   @doc """
   Certificates of all active CAs (roots and intermediates).
@@ -33,7 +32,7 @@ defmodule AshPki.TrustStore do
   Options:
 
     * `:certificate_authority` - the CA resource module to read from.
-      Defaults to `AshPki.CertificateAuthority`.
+      Defaults to `AshPki.certificate_authority/0`.
   """
   @spec active_cas(keyword()) :: [X509.Certificate.t()]
   def active_cas(opts \\ []) do
@@ -93,7 +92,7 @@ defmodule AshPki.TrustStore do
   Options:
 
     * `:certificate_authority` - the CA resource module (default
-      `AshPki.CertificateAuthority`).
+      `AshPki.certificate_authority/0`).
     * `:trust_anchors` - a list of certificates, or a zero-arity function
       returning one, that replaces the default anchors (active roots plus
       pinned roots). Intermediates still come from the CA resource.
@@ -189,7 +188,7 @@ defmodule AshPki.TrustStore do
   # If trust-store loading fails, validation cannot proceed: let it crash
   # rather than swallowing the error and serving with an empty trust list.
   defp load_cas(opts) do
-    ca_module = Keyword.get(opts, :certificate_authority, @default_ca)
+    ca_module = Keyword.get_lazy(opts, :certificate_authority, &AshPki.certificate_authority/0)
     Ash.read!(ca_module, actor: AshPki.Actors.system(:trust_loader))
   end
 

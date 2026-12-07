@@ -26,18 +26,15 @@ defmodule AshPki.Certificate.Bulk do
   `{line_or_index, reason}` entry in the result's `:errors` list — the
   rest of the manifest is *not* aborted.
 
-  By default the importer targets `AshPki.Certificate` /
-  `AshPki.CertificateAuthority`. Operators with their own resources pass
-  `:certificate` in opts; the matching CA is looked up automatically
-  through the resource's `pki` block via
-  `AshPki.Resource.Certificate.Info`:
+  By default the importer targets `AshPki.certificate/0`, the resource
+  registered under `config :ash_pki, certificate:`. A different one can
+  be passed as `:certificate`; either way the matching CA resource is
+  the one named in the `pki` block of the `Certificate` resource:
 
       Bulk.import_csv(issuer_id, csv, certificate: MyApp.Certificate)
   """
 
   NimbleCSV.define(__MODULE__.CSV, separator: ",", escape: "\"")
-
-  @default_certificate AshPki.Certificate
 
   @doc """
   Bulk-create certs from a CSV blob.
@@ -48,7 +45,7 @@ defmodule AshPki.Certificate.Bulk do
   Options:
 
     * `:certificate` — the `Certificate` resource module to create rows
-      in. Defaults to `AshPki.Certificate`. The matching
+      in. Defaults to `AshPki.certificate/0`. The matching
       `CertificateAuthority` is read from that module's `pki` section.
     * `:default_vendor` — vendor string used when the row's `vendor`
       column is missing or empty.
@@ -57,7 +54,7 @@ defmodule AshPki.Certificate.Bulk do
           {:ok, %{inserted: non_neg_integer(), errors: [{integer(), term()}]}}
           | {:error, term()}
   def import_csv(issuer_id, csv_blob, opts \\ []) when is_binary(csv_blob) do
-    cert_module = Keyword.get(opts, :certificate, @default_certificate)
+    cert_module = Keyword.get_lazy(opts, :certificate, &AshPki.certificate/0)
     ca_module = AshPki.Resource.Certificate.Info.pki_certificate_authority!(cert_module)
 
     with {:ok, _issuer} <-
@@ -96,7 +93,7 @@ defmodule AshPki.Certificate.Bulk do
   Options:
 
     * `:certificate` — the `Certificate` resource module to create rows
-      in. Defaults to `AshPki.Certificate`.
+      in. Defaults to `AshPki.certificate/0`.
     * `:vendor` — vendor string applied to every imported cert.
       Default `"custom"`.
   """
@@ -104,7 +101,7 @@ defmodule AshPki.Certificate.Bulk do
           {:ok, %{inserted: non_neg_integer(), errors: [{integer(), term()}]}}
           | {:error, term()}
   def import_pem_bundle(issuer_id, bundle_pem, opts \\ []) when is_binary(bundle_pem) do
-    cert_module = Keyword.get(opts, :certificate, @default_certificate)
+    cert_module = Keyword.get_lazy(opts, :certificate, &AshPki.certificate/0)
     ca_module = AshPki.Resource.Certificate.Info.pki_certificate_authority!(cert_module)
 
     with {:ok, _issuer} <-

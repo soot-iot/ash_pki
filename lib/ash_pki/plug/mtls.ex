@@ -60,8 +60,15 @@ defmodule AshPki.Plug.MTLS do
   ## Options
 
     * `:certificate` - the `Certificate` resource module. Defaults to
-      `AshPki.Certificate`. The `CertificateAuthority` and
-      `RevocationList` resources are found through its `pki` block.
+      `AshPki.certificate/0`, i.e. the resource registered under
+      `config :ash_pki, certificate:` (which `mix ash_pki.install`
+      writes), or the library's ETS-backed `AshPki.Certificate` when
+      nothing is configured. The default is looked up on every request,
+      not in `init/1`, so it follows runtime configuration and does not
+      depend on how the plug is initialised (Phoenix initialises plugs
+      at compile time by default). The `CertificateAuthority` and
+      `RevocationList` resources are found through the `pki` block of
+      the `Certificate` resource.
     * `:require_known_certificate` - if `true` (default), the
       certificate must have a row in the `Certificate` resource. Set to
       `false` for endpoints that accept any certificate issued by the
@@ -131,7 +138,7 @@ defmodule AshPki.Plug.MTLS do
 
     %{
       __ash_pki_mtls__: true,
-      certificate: Keyword.get(opts, :certificate, AshPki.Certificate),
+      certificate: Keyword.get(opts, :certificate),
       require_known?: Keyword.get(opts, :require_known_certificate, true),
       trust_anchors: Keyword.get(opts, :trust_anchors),
       on_failure: validate_on_failure(Keyword.get(opts, :on_failure, :halt_with_403)),
@@ -228,7 +235,7 @@ defmodule AshPki.Plug.MTLS do
   def authenticate(peer_cert, opts) when is_list(opts), do: authenticate(peer_cert, init(opts))
 
   def authenticate(peer_cert, %{__ash_pki_mtls__: true} = config) do
-    cert_module = config.certificate
+    cert_module = config.certificate || AshPki.certificate()
     ca_module = AshPki.Resource.Certificate.Info.pki_certificate_authority!(cert_module)
 
     verify_opts =
