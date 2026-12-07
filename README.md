@@ -261,7 +261,10 @@ does not end at an anchor, the certificate is rejected.
    without a row is still checked against the issuing CA's current
    published CRL.
 
-If the data layer cannot be read, the request is rejected.
+If the CA or certificate rows cannot be read, the request is not
+authenticated: a failed certificate lookup is a 403, a failed CA read
+raises (a 500). Nothing is accepted on the strength of stale or missing
+data.
 
 ### What is not verified
 
@@ -277,9 +280,10 @@ If the data layer cannot be read, the request is rejected.
   matching is done: mapping a certificate to a device or user is the
   application's job (`actor.subject_dn`, `actor.san`,
   `actor.certificate_id`).
-* The CA and certificate rows are read from the data layer on every
-  request; there is no cache to invalidate, and no latency budget
-  either. Put the plug only in front of routes that need it.
+* Nothing is cached: the CA rows and the certificate row are read from
+  the data layer on every request. Revocation therefore takes effect
+  on the next request, at the cost of two reads per request. Put the
+  plug only in front of routes that need it.
 
 ### Behind a TLS-terminating proxy
 
