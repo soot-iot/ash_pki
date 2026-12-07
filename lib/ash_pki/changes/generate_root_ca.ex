@@ -23,21 +23,7 @@ defmodule AshPki.Changes.GenerateRootCA do
                template: :root_ca,
                validity_days: validity_days
              ) do
-        cert_pem = X509.Certificate.to_pem(cert)
-        fingerprint = AshPki.PKI.fingerprint(cert)
-        serial = AshPki.PKI.serial_string(cert)
-        {not_before, not_after} = AshPki.PKI.validity_window(cert)
-
-        changeset
-        |> Ash.Changeset.force_change_attribute(:key_descriptor, descriptor)
-        |> Ash.Changeset.force_change_attribute(:certificate_pem, cert_pem)
-        |> Ash.Changeset.force_change_attribute(:fingerprint, fingerprint)
-        |> Ash.Changeset.force_change_attribute(:serial, serial)
-        |> Ash.Changeset.force_change_attribute(:subject_dn, subject_dn)
-        |> Ash.Changeset.force_change_attribute(:not_before, not_before)
-        |> Ash.Changeset.force_change_attribute(:not_after, not_after)
-        |> Ash.Changeset.force_change_attribute(:role, :root)
-        |> Ash.Changeset.force_change_attribute(:status, :active)
+        AshPki.Changes.CAAttributes.put(changeset, cert, descriptor, :root, nil)
       else
         {:error, reason} ->
           Ash.Changeset.add_error(changeset,

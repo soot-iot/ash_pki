@@ -66,3 +66,64 @@ defmodule AshPki.TrustStoreTest do
     Application.delete_env(:ash_pki, :pinned_roots)
   end
 end
+
+defmodule AshPki.TrustStoreVerifyTest do
+  use AshPki.DataCase, async: false
+
+  alias AshPki.Test.Chains
+  alias AshPki.TrustStore
+
+  setup do
+    root = Factories.fresh_root!("ts-root")
+    intermediate = Factories.fresh_intermediate!(root.id, "ts-int")
+    {_key, leaf} = Factories.issue_cert!(intermediate.id, "/CN=ts-leaf")
+    on_exit(fn -> Application.delete_env(:ash_pki, :pinned_roots) end)
+
+    {:ok,
+     root: root,
+     intermediate: intermediate,
+     leaf: X509.Certificate.from_pem!(leaf.certificate_pem)}
+  end
+
+  test "trust_anchors/1 holds active roots only; intermediates/1 holds the rest", ctx do
+    assert [ctx.root.fingerprint] ==
+             Enum.map(TrustStore.trust_anchors(), &AshPki.PKI.fingerprint/1)
+
+    assert [ctx.intermediate.fingerprint] ==
+             Enum.map(TrustStore.intermediates(), &AshPki.PKI.fingerprint/1)
+  end
+
+  test "verify_peer/2 returns the chain and the issuing CA row", ctx do
+    assert {:ok, %{chain: [_, _, _], issuer: issuer}} = TrustStore.verify_peer(ctx.leaf)
+    assert issuer.id == ctx.intermediate.id
+  end
+
+  test "a pinned root anchors an intermediate whose root has no row" do
+    offline_root = Chains.root("/CN=offline")
+    int = Chains.intermediate(offline_root, "/CN=online issuing")
+    Chains.seed_ca!(elem(int, 0), "online-issuing")
+    {leaf, _} = Chains.leaf(int)
+
+    assert {:error, :unknown_issuer} = TrustStore.verify_peer(leaf)
+
+    path = Path.join(System.tmp_dir!(), "pinned-#{System.unique_integer([:positive])}.pem")
+    File.write!(path, X509.Certificate.to_pem(elem(offline_root, 0)))
+    on_exit(fn -> File.rm(path) end)
+    Application.put_env(:ash_pki, :pinned_roots, [path])
+
+    assert {:ok, %{issuer: %{name: "online-issuing"}}} = TrustStore.verify_peer(leaf)
+  end
+
+  test "pinning a certificate does not override its row being revoked", ctx do
+    {:ok, _} = AshPki.CertificateAuthority.revoke(ctx.intermediate, authorize?: false)
+    pinned = X509.Certificate.from_pem!(ctx.intermediate.certificate_pem)
+
+    assert {:error, {:ca_not_active, "ts-int", :revoked}} =
+             TrustStore.verify_peer(ctx.leaf, trust_anchors: [pinned])
+  end
+
+  test "an empty explicit anchor list trusts nothing", ctx do
+    assert {:error, :no_trust_anchors} =
+             TrustStore.verify_peer(ctx.leaf, trust_anchors: fn -> [] end)
+  end
+end

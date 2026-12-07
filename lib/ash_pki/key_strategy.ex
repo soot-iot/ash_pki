@@ -5,7 +5,7 @@ defmodule AshPki.KeyStrategy do
   Each `CertificateAuthority` row carries an opaque `descriptor` map alongside
   a strategy name. The strategy decides what the descriptor contains and is
   the only code that knows how to use it. This is the boundary that lets
-  software keys, HSM-backed keys, KMS-wrapped keys, and pre-provisioned
+  software keys, HSM-backed keys (`:pkcs11`) and pre-provisioned
   device keys (`:imported`) share a single resource model.
 
   Mirror of the `ash_authentication` strategy pattern.
@@ -13,9 +13,13 @@ defmodule AshPki.KeyStrategy do
   ## Surface
 
   Implementations *must* provide `c:name/0` and `c:can_sign?/0`. The signing
-  callbacks (`c:generate/1`, `c:self_sign/3`, `c:sign_csr/4`, `c:sign_crl/4`)
-  may return `{:error, :no_signing_capability}` on read-only strategies like
-  `:imported`.
+  callbacks (`c:self_sign/3`, `c:csr/3`, `c:sign_csr/4`, `c:sign_crl/4`,
+  `c:sign/3`) return `{:error, :no_signing_capability}` on read-only
+  strategies like `:imported`. `c:generate/1` returns an error on strategies
+  whose keys are provisioned outside the application (`:pkcs11`,
+  `:imported`); CAs on such keys are created with the
+  `CertificateAuthority` `register` action instead of `create_root` /
+  `create_intermediate`.
   """
 
   @type descriptor :: map()
@@ -45,6 +49,15 @@ defmodule AshPki.KeyStrategy do
   @doc "Return the public key encoded in the descriptor."
   @callback public_key(descriptor()) :: {:ok, X509.PublicKey.t()} | {:error, term()}
 
+  @doc """
+  Build a certificate signing request for the descriptor's key.
+
+  Used to have a parent CA sign the certificate of a CA whose key this
+  strategy holds.
+  """
+  @callback csr(descriptor(), subject :: String.t(), opts()) ::
+              {:ok, X509.CSR.t()} | {:error, term()}
+
   @doc "Sign a CSR using the descriptor's key, producing an OTPCertificate."
   @callback sign_csr(
               descriptor(),
@@ -72,8 +85,7 @@ defmodule AshPki.KeyStrategy do
   Useful for signing payloads that aren't certificates or CRLs — the
   contract bundle in `soot_contracts` is the driving case. Strategies
   that hold no signing material (`:imported`) return
-  `{:error, :no_signing_capability}`; strategies that aren't yet wired
-  (`:kms`) return `{:error, :not_implemented}`.
+  `{:error, :no_signing_capability}`.
 
   Options:
     * `:digest_alg` — atom passed to `:public_key.sign/3`. Default

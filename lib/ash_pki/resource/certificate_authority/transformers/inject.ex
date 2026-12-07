@@ -50,7 +50,7 @@ defmodule AshPki.Resource.CertificateAuthority.Transformers.Inject do
            Builder.add_new_attribute(dsl_state, :parent_id, :uuid, public?: true),
          {:ok, dsl_state} <-
            Builder.add_new_attribute(dsl_state, :key_strategy, :atom,
-             constraints: [one_of: [:software, :pkcs11, :kms, :imported]],
+             constraints: [one_of: [:software, :pkcs11, :imported]],
              default: :software,
              allow_nil?: false,
              public?: true
@@ -83,6 +83,8 @@ defmodule AshPki.Resource.CertificateAuthority.Transformers.Inject do
              allow_nil?: false,
              public?: true
            ),
+         {:ok, dsl_state} <-
+           Builder.add_new_attribute(dsl_state, :revoked_at, :utc_datetime_usec, public?: true),
          {:ok, dsl_state} <- Builder.add_new_create_timestamp(dsl_state, :inserted_at) do
       Builder.add_new_update_timestamp(dsl_state, :updated_at)
     end
@@ -189,14 +191,51 @@ defmodule AshPki.Resource.CertificateAuthority.Transformers.Inject do
              changes: [
                Builder.build_action_change(AshPki.Changes.GenerateIntermediateCA)
              ]
+           ),
+         {:ok, dsl_state} <-
+           Builder.add_new_action(dsl_state, :create, :register,
+             description:
+               "Register a CA whose key was provisioned outside the application (PKCS#11 token, vendor CA, existing key).",
+             accept: [:name, :key_strategy],
+             arguments: [
+               Builder.build_action_argument(:key_descriptor, :map, sensitive?: true),
+               Builder.build_action_argument(:certificate_pem, :string),
+               Builder.build_action_argument(:subject_dn, :string),
+               Builder.build_action_argument(:parent_id, :uuid),
+               Builder.build_action_argument(:validity_days, :integer)
+             ],
+             changes: [
+               Builder.build_action_change(AshPki.Changes.RegisterCA)
+             ]
            ) do
-      Builder.add_new_action(dsl_state, :update, :rotate,
-        description: "Mark this CA as rotated. Cross-signing is a follow-up step.",
+      add_status_actions(dsl_state)
+    end
+  end
+
+  defp add_status_actions(dsl_state) do
+    with {:ok, dsl_state} <-
+           Builder.add_new_action(dsl_state, :update, :rotate,
+             description:
+               "Retire this CA. It stops issuing and everything it issued stops validating.",
+             accept: [],
+             require_atomic?: false,
+             changes: [
+               Builder.build_action_change(
+                 {Ash.Resource.Change.SetAttribute, attribute: :status, value: :rotated}
+               )
+             ]
+           ) do
+      Builder.add_new_action(dsl_state, :update, :revoke,
+        description:
+          "Revoke this CA. Everything it issued stops validating; an intermediate is listed on its parent's next CRL.",
         accept: [],
         require_atomic?: false,
         changes: [
           Builder.build_action_change(
-            {Ash.Resource.Change.SetAttribute, attribute: :status, value: :rotated}
+            {Ash.Resource.Change.SetAttribute, attribute: :status, value: :revoked}
+          ),
+          Builder.build_action_change(
+            {Ash.Resource.Change.SetAttribute, attribute: :revoked_at, value: &DateTime.utc_now/0}
           )
         ]
       )
@@ -211,8 +250,10 @@ defmodule AshPki.Resource.CertificateAuthority.Transformers.Inject do
              args: [:name, :parent_id, :subject_dn]
            ),
          {:ok, dsl_state} <-
-           Builder.add_new_interface(dsl_state, :get_by_name, args: [:name]) do
-      Builder.add_new_interface(dsl_state, :rotate)
+           Builder.add_new_interface(dsl_state, :get_by_name, args: [:name]),
+         {:ok, dsl_state} <- Builder.add_new_interface(dsl_state, :register, args: [:name]),
+         {:ok, dsl_state} <- Builder.add_new_interface(dsl_state, :rotate) do
+      Builder.add_new_interface(dsl_state, :revoke)
     end
   end
 end

@@ -26,7 +26,6 @@ defmodule AshPki do
   def key_strategy(:software), do: AshPki.KeyStrategy.Software
   def key_strategy(:imported), do: AshPki.KeyStrategy.Imported
   def key_strategy(:pkcs11), do: AshPki.KeyStrategy.PKCS11
-  def key_strategy(:kms), do: AshPki.KeyStrategy.KMS
 
   @doc "Resource module for `Certificate` (operator override or library default)."
   @spec certificate() :: module()

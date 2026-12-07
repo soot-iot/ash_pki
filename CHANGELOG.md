@@ -6,6 +6,57 @@ the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Security
+- mTLS trust is no longer loose. `AshPki.Plug.MTLS` used to treat every
+  active CA, intermediates included, as a trust anchor and validated the
+  client certificate against each of them directly, so the chain above
+  an intermediate (its own expiry, its root being retired) was never
+  looked at, and a server-only certificate was accepted as a client
+  certificate. Now only active root CAs and explicitly pinned
+  certificates anchor trust; intermediates are used to build the path
+  and are validated on it; the leaf must be usable for client
+  authentication; rotated or revoked CAs break the chain. See "mTLS and
+  the trust model" in the README.
+- Header mode (certificate forwarded by a TLS-terminating proxy) was
+  enabled by a single option and then believed the header from any
+  client. It now requires `trusted_proxies` and only honours the header
+  on connections from those addresses.
+
+### Changed (breaking)
+- `AshPki.Plug.MTLS` option `header_mode: {:enabled, header}` raises;
+  use `header_mode: {:enabled, header, trusted_proxies: [...]}`.
+  Unknown options raise. The 403 body's `reason` is a short code
+  (`"unknown_issuer"`, `"certificate_revoked"`, ...) instead of an
+  inspected term.
+- `AshPki.TrustStore.trust_anchors/1` returns active *root* CAs plus
+  pinned roots (it used to include intermediates). New:
+  `intermediates/1`, `verify_peer/2`.
+- `AshPki.PKI.verify/3,4` builds the path itself from unordered
+  intermediates, takes `purpose:`, and returns specific errors
+  (`:unknown_issuer`, `{:bad_cert, reason}`, ...) instead of
+  `:path_validation_failed`.
+- `CertificateAuthority` gains a `revoked_at` attribute and the
+  `register` and `revoke` actions (new column for generated apps).
+- `create_intermediate` and `import_certificate` refuse a parent/issuer
+  that is not active; `create_intermediate` refuses a parent whose path
+  length constraint is exhausted.
+- `AshPki.KeyStrategy` has a new required callback `csr/3`.
+
+### Added
+- `CertificateAuthority.register`: create a CA on a key that was
+  provisioned elsewhere, either a PKCS#11 token key (`:pkcs11`), a CA
+  known only by its certificate (`:imported`), or an existing software
+  key.
+- The `:pkcs11` strategy now works and is tested against SoftHSM2. It
+  could not sign anything on current OTP: it passed an engine key map to
+  `:public_key.sign/3`, which OTP no longer accepts, and loaded the
+  engine with the wrong arguments.
+
+### Removed
+- `AshPki.KeyStrategy.KMS` and the `:kms` value of `key_strategy`. It
+  was a placeholder whose every callback returned
+  `{:error, :not_implemented}`.
+
 ### Changed
 - Toolchain is now Elixir 1.20.5 / OTP 29.1.3 (`.tool-versions`, CI);
   `mix.exs` requires Elixir `~> 1.18`.
@@ -69,7 +120,7 @@ Initial release. Phase 1 deliverable.
 - `AshPki.Plug.MTLS` — terminate mTLS in front of an Ash app, populate
   `conn.assigns.ash_pki_actor` with a verified peer struct.
 - `AshPki.KeyStrategy` behavior with `Software`, `Imported` and `PKCS11`
-  implementations and a `KMS` placeholder.
+  implementations.
 - `AshPki.Certificate.Bulk` for importing pre-provisioned device
   certificates from a CSV manifest or PEM bundle.
 - Mix tasks `ash_pki.init`, `ash_pki.gen.cert` and `ash_pki.import_certs`

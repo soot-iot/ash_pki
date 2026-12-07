@@ -13,6 +13,7 @@ defmodule AshPki.Changes.ImportCertificate do
 
       with {:ok, cert} <- X509.Certificate.from_pem(cert_pem),
            {:ok, issuer} <- Ash.get(ca_module, issuer_id, actor: AshPki.Actors.system(:issuer)),
+           :ok <- ensure_active(issuer),
            {:ok, issuer_cert} <- X509.Certificate.from_pem(issuer.certificate_pem),
            :ok <- verify_chain(cert, issuer_cert) do
         fingerprint = AshPki.PKI.fingerprint(cert)
@@ -40,11 +41,13 @@ defmodule AshPki.Changes.ImportCertificate do
     end)
   end
 
-  defp verify_chain(leaf, issuer) do
-    leaf_der = X509.Certificate.to_der(leaf)
-    issuer_der = X509.Certificate.to_der(issuer)
+  defp ensure_active(%{status: :active}), do: :ok
+  defp ensure_active(%{status: status}), do: {:error, {:ca_not_active, status}}
 
-    case :public_key.pkix_path_validation(issuer_der, [leaf_der], []) do
+  # The named issuer is the anchor here: the import asserts "this CA
+  # issued this certificate", which the signature must bear out.
+  defp verify_chain(leaf, issuer) do
+    case AshPki.PKI.verify(leaf, [issuer], []) do
       {:ok, _} -> :ok
       {:error, reason} -> {:error, {:chain_invalid, reason}}
     end

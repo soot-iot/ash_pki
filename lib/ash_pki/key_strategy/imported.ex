@@ -41,6 +41,9 @@ defmodule AshPki.KeyStrategy.Imported do
   def sign_csr(_descriptor, _csr, _issuer, _opts), do: {:error, :no_signing_capability}
 
   @impl true
+  def csr(_descriptor, _subject, _opts), do: {:error, :no_signing_capability}
+
+  @impl true
   def self_sign(_descriptor, _subject, _opts), do: {:error, :no_signing_capability}
 
   @impl true

@@ -126,6 +126,5 @@ defmodule AshPki.Persistence do
 
   defp parse_strategy("software"), do: :software
   defp parse_strategy("pkcs11"), do: :pkcs11
-  defp parse_strategy("kms"), do: :kms
   defp parse_strategy("imported"), do: :imported
 end

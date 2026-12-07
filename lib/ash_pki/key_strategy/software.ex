@@ -3,7 +3,7 @@ defmodule AshPki.KeyStrategy.Software do
   Software-keys strategy.
 
   Stores PEM-encoded private and public keys in the descriptor map. Suitable
-  for development and for production fleets where HSM/KMS isn't available.
+  for development and for production fleets where an HSM isn't available.
 
   The descriptor is shaped:
 
@@ -84,6 +84,13 @@ defmodule AshPki.KeyStrategy.Software do
         )
 
       {:ok, cert}
+    end
+  end
+
+  @impl true
+  def csr(descriptor, subject, opts \\ []) do
+    with {:ok, private} <- private_key(descriptor) do
+      {:ok, X509.CSR.new(private, subject, opts)}
     end
   end
 

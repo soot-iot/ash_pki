@@ -13,7 +13,7 @@ on:
 jobs:
   test:
     name: mix test (Elixir ${{ matrix.elixir }} / OTP ${{ matrix.otp }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -49,6 +49,16 @@ jobs:
           key: plt-${{ runner.os }}-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('**/mix.lock') }}
           restore-keys: |
             plt-${{ runner.os }}-${{ matrix.elixir }}-${{ matrix.otp }}-
+
+      # The PKCS#11 key strategy is tested against a real token. SoftHSM
+      # reads SOFTHSM2_CONF with getenv(3), so it must be in the process
+      # environment before the BEAM starts; the test suite writes the file.
+      - name: Install SoftHSM2 and the OpenSSL pkcs11 engine
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y softhsm2 opensc libengine-pkcs11-openssl
+          echo "SOFTHSM2_CONF=$RUNNER_TEMP/softhsm/softhsm2.conf" >> "$GITHUB_ENV"
+          echo "ASH_PKI_REQUIRE_SOFTHSM=1" >> "$GITHUB_ENV"
 
       - run: mix deps.get
       - run: mix deps.unlock --check-unused
