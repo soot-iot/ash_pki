@@ -66,7 +66,7 @@ defmodule AshPki.KeyStrategy.Software do
   def sign_csr(descriptor, csr, issuer_cert, opts \\ []) do
     with {:ok, issuer_key} <- private_key(descriptor),
          true <- X509.CSR.valid?(csr) || {:error, :invalid_csr_signature} do
-      subject = X509.CSR.subject(csr)
+      subject = Keyword.get(opts, :subject) || X509.CSR.subject(csr)
       public = X509.CSR.public_key(csr)
 
       base_extensions = Keyword.get(opts, :extensions, [])

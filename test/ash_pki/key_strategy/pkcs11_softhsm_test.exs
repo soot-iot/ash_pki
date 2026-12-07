@@ -100,6 +100,30 @@ defmodule AshPki.KeyStrategy.PKCS11SoftHSMTest do
     assert actor.issuer_id == issuing.id
   end
 
+  test "a token-held CA issues with a :subject that replaces the CSR's", %{ec: ec} do
+    root = register_root!(ec)
+    {private, csr, csr_pem} = Factories.fresh_keypair_and_csr("/O=claimed/CN=claimed")
+
+    {:ok, leaf} =
+      AshPki.Certificate.issue(root.id, csr_pem, %{subject: "/O=tenant-1/CN=device-1"},
+        authorize?: false
+      )
+
+    assert leaf.subject_dn == "/O=tenant-1/CN=device-1"
+    assert X509.Certificate.public_key(cert(leaf)) == X509.PublicKey.derive(private)
+    assert {:ok, _} = AshPki.PKI.verify(cert(leaf), [cert(root)], [], purpose: :client_auth)
+
+    # The strategy itself: override, and the CSR's subject without one.
+    {:ok, overridden} = PKCS11.sign_csr(ec, csr, cert(root), subject: "/CN=other")
+    assert AshPki.PKI.subject_string(overridden) == "/CN=other"
+
+    {:ok, default} = PKCS11.sign_csr(ec, csr, cert(root), [])
+    assert AshPki.PKI.subject_string(default) == "/O=claimed/CN=claimed"
+
+    {:ok, public} = PKCS11.public_key(ec)
+    assert :public_key.pkix_verify(X509.Certificate.to_der(overridden), public)
+  end
+
   test "register accepts an existing certificate for the token key", %{ec: ec} do
     {:ok, existing} = PKCS11.self_sign(ec, "/CN=made elsewhere", [])
 

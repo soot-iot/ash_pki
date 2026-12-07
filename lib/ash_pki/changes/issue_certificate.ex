@@ -11,6 +11,7 @@ defmodule AshPki.Changes.IssueCertificate do
       template = resolve_template(template_arg)
       validity_days = Ash.Changeset.get_argument(changeset, :validity_days) || 90
       san_overrides = Ash.Changeset.get_argument(changeset, :subject_alt_names) || []
+      subject_override = Ash.Changeset.get_argument(changeset, :subject)
 
       ca_module =
         AshPki.Resource.Certificate.Info.pki_certificate_authority!(changeset.resource)
@@ -19,6 +20,7 @@ defmodule AshPki.Changes.IssueCertificate do
            :ok <- ensure_active(issuer),
            {:ok, csr} <- decode_csr(csr_pem),
            true <- X509.CSR.valid?(csr) || {:error, :invalid_csr_signature},
+           {:ok, subject} <- parse_subject(subject_override),
            {:ok, issuer_cert} <- X509.Certificate.from_pem(issuer.certificate_pem),
            strategy <- AshPki.key_strategy(issuer.key_strategy),
            extensions =
@@ -27,7 +29,8 @@ defmodule AshPki.Changes.IssueCertificate do
              strategy.sign_csr(issuer.key_descriptor, csr, issuer_cert,
                template: template,
                validity_days: validity_days,
-               extensions: extensions
+               extensions: extensions,
+               subject: subject
              ) do
         cert_pem = X509.Certificate.to_pem(cert)
         fingerprint = AshPki.PKI.fingerprint(cert)
@@ -67,6 +70,19 @@ defmodule AshPki.Changes.IssueCertificate do
   end
 
   defp decode_csr(_), do: {:error, :missing_csr_pem}
+
+  # `nil` keeps the CSR's subject. Anything else replaces it and must be a
+  # distinguished name with at least one attribute.
+  defp parse_subject(nil), do: {:ok, nil}
+
+  defp parse_subject(subject) when is_binary(subject) do
+    case X509.RDNSequence.new(subject) do
+      {:rdnSequence, [_ | _]} = rdn -> {:ok, rdn}
+      _ -> {:error, {:invalid_subject, subject}}
+    end
+  rescue
+    _ -> {:error, {:invalid_subject, subject}}
+  end
 
   defp build_extensions([]), do: []
 

@@ -7,6 +7,12 @@ the project adheres to semantic versioning.
 ## [Unreleased]
 
 ### Security
+- `Certificate.issue` takes a `:subject` argument that replaces the
+  subject the CSR asks for (`KeyStrategy.sign_csr/4` option `:subject`,
+  honoured by the `:software` and `:pkcs11` strategies). Without it the
+  CSR's subject is used as before, so the name in such a certificate is
+  chosen by whoever wrote the CSR. Issuers whose certificates' names are
+  read as identity must pass `:subject`.
 - mTLS trust is no longer loose. `AshPki.Plug.MTLS` used to treat every
   active CA, intermediates included, as a trust anchor and validated the
   client certificate against each of them directly, so the chain above

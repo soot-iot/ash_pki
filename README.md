@@ -133,6 +133,11 @@ The four extensions:
   `:revocation_lists` has_many relationships.
 * `AshPki.Resource.Certificate` — leaf certs. Injects `issue` (sign a
   CSR), `import_certificate` (pre-provisioned device cert), `revoke`.
+  `issue` takes the certificate's subject from the CSR unless it is
+  given a `:subject` (`"/O=Acme/CN=device-1"`), which replaces it. A
+  CSR's subject is whatever the requester typed; pass `:subject` whenever
+  something downstream (a broker, a proxy, an audit log) reads identity
+  from the certificate's name.
 * `AshPki.Resource.RevocationList` — signed CRLs per CA with a sequence
   number and a current/superseded status (`publish`).
 * `AshPki.Resource.EnrollmentToken` — short-lived, single-use bootstrap

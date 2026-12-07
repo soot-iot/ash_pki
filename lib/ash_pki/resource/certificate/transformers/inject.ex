@@ -181,7 +181,12 @@ defmodule AshPki.Resource.Certificate.Transformers.Inject do
                Builder.build_action_argument(:csr_pem, :string, allow_nil?: false),
                Builder.build_action_argument(:template, :atom, default: :client),
                Builder.build_action_argument(:validity_days, :integer, default: 90),
-               Builder.build_action_argument(:subject_alt_names, {:array, :term}, default: [])
+               Builder.build_action_argument(:subject_alt_names, {:array, :term}, default: []),
+               Builder.build_action_argument(:subject, :string,
+                 description:
+                   "Subject of the certificate, e.g. \"/O=Acme/CN=device-1\". " <>
+                     "Replaces the subject the CSR asks for; when nil the CSR's subject is used."
+               )
              ],
              changes: [
                Builder.build_action_change(AshPki.Changes.IssueCertificate)

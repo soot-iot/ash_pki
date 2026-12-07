@@ -102,8 +102,10 @@ defmodule AshPki.KeyStrategy.PKCS11 do
   def sign_csr(descriptor, csr, issuer_cert, opts \\ []) do
     with {:ok, key} <- engine_key(descriptor),
          true <- X509.CSR.valid?(csr) || {:error, :invalid_csr_signature} do
+      subject = Keyword.get(opts, :subject) || X509.CSR.subject(csr)
+
       guarded(fn ->
-        X509.Certificate.new(X509.CSR.public_key(csr), X509.CSR.subject(csr), issuer_cert, key,
+        X509.Certificate.new(X509.CSR.public_key(csr), subject, issuer_cert, key,
           template: Keyword.get(opts, :template, :server),
           validity: Keyword.get(opts, :validity_days, 90),
           extensions: Keyword.get(opts, :extensions, []),

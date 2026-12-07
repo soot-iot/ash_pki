@@ -58,7 +58,17 @@ defmodule AshPki.KeyStrategy do
   @callback csr(descriptor(), subject :: String.t(), opts()) ::
               {:ok, X509.CSR.t()} | {:error, term()}
 
-  @doc "Sign a CSR using the descriptor's key, producing an OTPCertificate."
+  @doc """
+  Sign a CSR using the descriptor's key, producing an OTPCertificate.
+
+  Options:
+    * `:subject` — the subject of the certificate, as a string
+      (`"/O=Acme/CN=device-1"`) or an `X509.RDNSequence`. It replaces the
+      subject the CSR asks for. Without it (or with `nil`) the CSR's
+      subject is used.
+    * `:template`, `:validity_days`, `:extensions`, `:hash`, `:serial` —
+      as for `X509.Certificate.new/5`.
+  """
   @callback sign_csr(
               descriptor(),
               csr :: X509.CSR.t(),

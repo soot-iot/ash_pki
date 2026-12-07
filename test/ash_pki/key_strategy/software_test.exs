@@ -3,6 +3,33 @@ defmodule AshPki.KeyStrategy.SoftwareTest do
 
   alias AshPki.KeyStrategy.Software
 
+  describe "sign_csr/4" do
+    setup do
+      {:ok, ca} = Software.generate()
+      {:ok, ca_cert} = Software.self_sign(ca, "/CN=ca", [])
+      csr = X509.CSR.new(X509.PrivateKey.new_ec(:secp256r1), "/O=claimed/CN=claimed")
+      {:ok, ca: ca, ca_cert: ca_cert, csr: csr}
+    end
+
+    test "takes the subject from the CSR by default", ctx do
+      {:ok, cert} = Software.sign_csr(ctx.ca, ctx.csr, ctx.ca_cert, [])
+      assert AshPki.PKI.subject_string(cert) == "/O=claimed/CN=claimed"
+
+      {:ok, cert} = Software.sign_csr(ctx.ca, ctx.csr, ctx.ca_cert, subject: nil)
+      assert AshPki.PKI.subject_string(cert) == "/O=claimed/CN=claimed"
+    end
+
+    test ":subject replaces the CSR's subject", ctx do
+      {:ok, cert} = Software.sign_csr(ctx.ca, ctx.csr, ctx.ca_cert, subject: "/O=t/CN=d")
+      assert AshPki.PKI.subject_string(cert) == "/O=t/CN=d"
+      assert X509.Certificate.public_key(cert) == X509.CSR.public_key(ctx.csr)
+
+      rdn = X509.RDNSequence.new("/O=t2/CN=d2")
+      {:ok, cert} = Software.sign_csr(ctx.ca, ctx.csr, ctx.ca_cert, subject: rdn)
+      assert AshPki.PKI.subject_string(cert) == "/O=t2/CN=d2"
+    end
+  end
+
   describe "sign/3" do
     test "produces a signature that verifies against the descriptor's public key" do
       assert {:ok, descriptor} = Software.generate(type: :ec)

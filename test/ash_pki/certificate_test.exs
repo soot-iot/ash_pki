@@ -26,6 +26,55 @@ defmodule AshPki.CertificateTest do
              :public_key.pkix_path_validation(X509.Certificate.to_der(root_cert), chain, [])
   end
 
+  describe "issue with a :subject" do
+    test "the subject replaces what the CSR asks for; key and SANs are unaffected", ctx do
+      {private, _csr, csr_pem} = Factories.fresh_keypair_and_csr("/O=someone-else/CN=victim")
+
+      {:ok, leaf} =
+        AshPki.Certificate.issue(
+          ctx.intermediate.id,
+          csr_pem,
+          %{subject: "/O=tenant-1/CN=device-1", subject_alt_names: [{:uri, "urn:x:y"}]},
+          authorize?: false
+        )
+
+      cert = X509.Certificate.from_pem!(leaf.certificate_pem)
+      subject = X509.Certificate.subject(cert)
+
+      assert X509.RDNSequence.get_attr(subject, :commonName) == ["device-1"]
+      assert X509.RDNSequence.get_attr(subject, :organizationName) == ["tenant-1"]
+      assert leaf.subject_dn == "/O=tenant-1/CN=device-1"
+      assert X509.Certificate.public_key(cert) == X509.PublicKey.derive(private)
+      assert {:uniformResourceIdentifier, ~c"urn:x:y"} in AshPki.PKI.subject_alt_names(cert)
+      assert {:ok, _} = AshPki.Plug.MTLS.authenticate(cert, [])
+    end
+
+    test "without one the CSR's subject is used", ctx do
+      {_private, _csr, csr_pem} = Factories.fresh_keypair_and_csr("/O=from-csr/CN=dev")
+
+      {:ok, leaf} = AshPki.Certificate.issue(ctx.intermediate.id, csr_pem, %{}, authorize?: false)
+      assert leaf.subject_dn == "/O=from-csr/CN=dev"
+
+      {:ok, leaf} =
+        AshPki.Certificate.issue(ctx.intermediate.id, csr_pem, %{subject: nil}, authorize?: false)
+
+      assert leaf.subject_dn == "/O=from-csr/CN=dev"
+    end
+
+    test "a subject that is not a distinguished name is refused", ctx do
+      {_private, _csr, csr_pem} = Factories.fresh_keypair_and_csr("/CN=dev")
+
+      for bad <- ["not a dn", "/", "/XX=nope"] do
+        assert {:error, error} =
+                 AshPki.Certificate.issue(ctx.intermediate.id, csr_pem, %{subject: bad},
+                   authorize?: false
+                 )
+
+        assert Exception.message(error) =~ "invalid_subject"
+      end
+    end
+  end
+
   test "revoke transitions status and stamps revoked_at", ctx do
     {_priv, leaf} = Factories.issue_cert!(ctx.intermediate.id, "/CN=device-002")
 
