@@ -13,14 +13,20 @@ keys, and trust stores.
 {:ash_pki, github: "soot-iot/ash_pki", branch: "main"}
 ```
 
-or let the Igniter installer do the wiring (it composes
-`ash_postgres.install`, generates the four Postgres-backed resources
-described below under `lib/<app>/`, registers them under
-`config :ash_pki`, and adds `AshPki.Domain` to your `:ash_domains`):
+or let the Igniter installer do the wiring:
 
 ```sh
 mix igniter.install ash_pki
+mix ash.codegen install_ash_pki
+mix ash.setup
 ```
+
+It composes `ash_postgres.install` and generates, under `lib/<app>/`, a
+`<App>.Pki` domain with the four Postgres-backed resources described
+below (`<App>.CertificateAuthority`, `<App>.Certificate`,
+`<App>.RevocationList`, `<App>.EnrollmentToken`), each with the default
+policies. It adds `<App>.Pki` to your `:ash_domains` and registers the
+resources under `config :ash_pki`.
 
 Requires Elixir 1.18+ (developed and tested on Elixir 1.20 / OTP 29) and
 Ash 3.39+. Ash requires the host application to choose how string length
@@ -83,40 +89,53 @@ defmodule MyApp.RevocationList do
 end
 ```
 
-Each resource declares its siblings in a `pki do ... end` block.
-Internal changes (`issue`, `import_certificate`, `publish` CRL) discover
-their siblings through the generated `AshPki.Resource.*.Info` modules of
-the resource being acted on, so no application config is involved in
-resource actions and you can run multiple independent PKI hierarchies in
-the same app (e.g. one per tenant) just by writing multiple sets of
-resources.
+Your resources belong to a domain of your own that lists them
+(`MyApp.PKI` above). `AshPki.Domain` only holds the library's ETS-backed
+defaults. It does accept resources it does not list, but such resources
+are invisible to anything that walks `:ash_domains`, so
+`mix ash.codegen` would never create their tables.
 
-Code that is not handed a resource module needs to know which set is
-"the" PKI of the application: the `mix ash_pki.*` tasks and other
-libraries that call `AshPki.certificate_authority/0`,
-`AshPki.certificate/0`, `AshPki.revocation_list/0` or
-`AshPki.enrollment_token/0`. Those helpers read `config :ash_pki` and
-fall back to the library defaults:
+### How the resources find each other
 
-```elixir
-config :ash_pki,
-  certificate_authority: MyApp.CertificateAuthority,
-  certificate: MyApp.Certificate,
-  revocation_list: MyApp.RevocationList,
-  enrollment_token: MyApp.EnrollmentToken
-```
+Two things need to know which modules make up a PKI, and they are
+answered in two places on purpose:
+
+* **A resource needs its siblings**, at compile time for relationships
+  and at run time inside actions (`issue` loads the CA, `publish` reads
+  the revoked certificates). That is the `pki do ... end` block on each
+  resource. No application config is involved, so several independent
+  hierarchies can live in one application.
+* **Code that is not handed a resource module needs an entry point**:
+  the `mix ash_pki.*` tasks, `AshPki.Plug.CRL`, and libraries built on
+  `ash_pki` call `AshPki.certificate_authority/0`,
+  `AshPki.certificate/0`, `AshPki.revocation_list/0` and
+  `AshPki.enrollment_token/0`. Those read `config :ash_pki`:
+
+  ```elixir
+  config :ash_pki,
+    certificate_authority: MyApp.CertificateAuthority,
+    enrollment_token: MyApp.EnrollmentToken
+  ```
+
+  `certificate/0` and `revocation_list/0` follow the configured CA's
+  `pki` block, so naming the CA is enough. They can still be set
+  explicitly (`certificate:`, `revocation_list:`) to point the
+  application at a different module than the CA's block names.
+  Everything falls back to the library defaults.
 
 The four extensions:
 
 * `AshPki.Resource.CertificateAuthority` — root + intermediate CAs.
-  Injects `create_root` / `create_intermediate` / `rotate` actions and
-  `:issued_certificates` / `:revocation_lists` has_many relationships.
+  Injects the `create_root` / `create_intermediate` / `register` /
+  `rotate` / `revoke` actions and `:issued_certificates` /
+  `:revocation_lists` has_many relationships.
 * `AshPki.Resource.Certificate` — leaf certs. Injects `issue` (sign a
   CSR), `import_certificate` (pre-provisioned device cert), `revoke`.
 * `AshPki.Resource.RevocationList` — signed CRLs per CA with a sequence
-  number and a current/superseded status.
-* `AshPki.Resource.EnrollmentToken` — short-lived bootstrap credential,
-  hashed at rest. (No siblings; no `pki` block needed.)
+  number and a current/superseded status (`publish`).
+* `AshPki.Resource.EnrollmentToken` — short-lived, single-use bootstrap
+  credential, hashed at rest: `mint`, `find_by_plaintext`, `consume`.
+  (No siblings; no `pki` block needed.)
 
 Anything you declare yourself (an attribute, an action, an identity, the
 `:issuer` relationship) takes precedence — the extensions use
@@ -127,10 +146,68 @@ zero-configuration defaults — `AshPki.Certificate`,
 `AshPki.CertificateAuthority`, `AshPki.RevocationList`, and
 `AshPki.EnrollmentToken` — backed by `Ash.DataLayer.Ets`. Every
 extension's `pki` options default to those modules, so the defaults work
-without anyone declaring a `pki` block. The CA, certificate and CRL
-defaults carry policies that admit the library's internal
-`AshPki.Actors.System` actors and any actor with `role: :admin`;
-`AshPki.EnrollmentToken` has no authorizer.
+without anyone declaring a `pki` block.
+
+### Policies
+
+The extensions inject no policies; a resource you write decides who may
+do what. The four library defaults and the four resources generated by
+the installer all use `Ash.Policy.Authorizer` with the same rules: any
+actor with `role: :admin` may do everything, the library's internal
+`AshPki.Actors.System` actors may do what their subsystem needs
+(`:issuer`, `:crl_publisher`, `:trust_loader`, `:mtls_resolver`,
+`:enroller`), and everything else, including a call with no actor, is
+forbidden.
+
+## Revocation and CRLs
+
+`Certificate.revoke/2` marks a certificate revoked and
+`CertificateAuthority.revoke/1` a CA; the mTLS plug honours both
+immediately. For relying parties outside the application,
+`RevocationList.publish(ca_id)` signs a CRL listing the CA's revoked
+certificates and revoked subordinate CAs, stores it with the next
+sequence number and supersedes the previous one. Publishing is not
+triggered by revoking: call it after a revocation and on a schedule
+shorter than `next_update_in_days` (default 7). Concurrent publishes for
+one CA are serialised, so sequence numbers are never duplicated.
+
+`AshPki.Plug.CRL` serves the current CRL of each CA:
+
+```elixir
+forward "/crl", to: AshPki.Plug.CRL
+# GET /crl/<ca id>.crl  -> DER, application/pkix-crl
+# GET /crl/<ca id>.pem  -> PEM
+```
+
+Tell the library the public URL of that mount and every certificate a CA
+issues from then on (leaf and subordinate CA certificates) carries a CRL
+distribution point `"<base>/<issuing ca id>.crl"`:
+
+```elixir
+config :ash_pki, crl_base_url: "https://pki.example.com/crl"
+```
+
+Without it certificates carry no distribution point.
+
+## Enrollment tokens
+
+```elixir
+enroller = AshPki.Actors.system(:enroller)
+
+{:ok, token} = MyApp.EnrollmentToken.mint(:device, "serial-001", valid_until, actor: enroller)
+plaintext = Ash.Resource.get_metadata(token, :plaintext_token)   # shown once; only a hash is stored
+
+with {:ok, token} <- MyApp.EnrollmentToken.find_by_plaintext(plaintext, actor: enroller),
+     {:ok, _used} <- MyApp.EnrollmentToken.consume(token, actor: enroller) do
+  # issue the device certificate
+end
+```
+
+`consume` succeeds only for a token that is unused and not past
+`valid_until`, and that condition is part of the write: of any number of
+concurrent attempts on one token exactly one succeeds, the rest get a
+stale-record error. What a successful claim leads to (issuing a
+certificate, activating a device) is the application's business.
 
 ## mTLS and the trust model
 
@@ -352,13 +429,10 @@ they want — the extensions are data-layer agnostic.
 ## Out of scope (v0.1)
 
 * A cloud KMS key strategy, and generating keys inside a PKCS#11 token.
-* Serving CRLs: `RevocationList.publish` signs and stores a CRL, but
-  there is no HTTP endpoint and issued certificates carry no CRL
-  distribution point. The mTLS plug checks revocation through the
-  certificate row's `status`, not through a CRL.
-* Enrollment: `EnrollmentToken` only mints, looks up and marks tokens
-  used; checking expiry / reuse and issuing the certificate is the
-  consuming application's job.
+* Publishing CRLs automatically; delta CRLs.
+* The enrollment flow around `EnrollmentToken` (issuing the certificate,
+  activating a device).
+* Encrypting `:software` private keys at rest.
 * Cross-CA federation, cross-signing on rotation, ACME issuance, OCSP
   responder, certificate transparency log integration.
 * Vendor-specific manifest decoding for pre-provisioned certs (convert
@@ -370,7 +444,16 @@ they want — the extensions are data-layer agnostic.
 mix test
 ```
 
-CI additionally runs `mix deps.unlock --check-unused`, `mix deps.audit`,
+`test/integration/generated_app.sh` generates a throwaway application,
+runs `mix ash_pki.install`, the migrations and the `mix ash_pki.*` tasks
+in it against Postgres, and checks token and CRL concurrency there:
+
+```sh
+DATABASE_URL=ecto://postgres:postgres@127.0.0.1:5432/ash_pki_generated_app \
+  test/integration/generated_app.sh
+```
+
+CI runs both of those, and additionally `mix deps.unlock --check-unused`, `mix deps.audit`,
 `mix format --check-formatted`, `mix compile --warnings-as-errors`,
 `mix credo --strict`, `mix sobelow` and `mix dialyzer`.
 
@@ -381,7 +464,15 @@ sudo apt-get install softhsm2 opensc libengine-pkcs11-openssl
 SOFTHSM2_CONF=/tmp/ash_pki_softhsm/softhsm2.conf mix test
 ```
 
-Tests cover CA bootstrap, intermediate signing, leaf issuance, chain
-validation, revocation + CRL publication, the mTLS plug across
-known/unknown/revoked cert paths, and the resource-extension pattern
-applied to consumer-owned modules.
+## Credo check for dependents
+
+`ash_pki` ships `AshPki.Credo.NoAuthorizeFalse`, which flags
+`authorize?: false` outside tests, seeds, scripts and demo code unless
+the line (or the comment line above it) carries
+`# authorize-bypass: <reason>`. It is compiled into `ash_pki` whenever
+the project has `credo`, so a dependent only lists it:
+
+```elixir
+# .credo.exs
+checks: %{enabled: [{AshPki.Credo.NoAuthorizeFalse, []}]}
+```

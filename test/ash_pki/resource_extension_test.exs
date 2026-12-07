@@ -10,9 +10,44 @@ defmodule AshPki.ResourceExtensionTest do
   the test suite. This test only introspects the custom modules.
   """
 
-  use ExUnit.Case, async: true
+  # Not async: the end-to-end tests write to the ETS tables of the
+  # `Custom.*` and default resources, which every process shares.
+  use ExUnit.Case, async: false
 
   alias AshPki.Test.Custom
+
+  @custom_resources [
+    Custom.CertificateAuthority,
+    Custom.Certificate,
+    Custom.RevocationList,
+    Custom.EnrollmentToken
+  ]
+
+  setup do
+    AshPki.Test.Factories.reset_ets!()
+
+    for resource <- @custom_resources do
+      try do
+        :ets.delete_all_objects(resource)
+      rescue
+        ArgumentError -> :ok
+      end
+    end
+
+    :ok
+  end
+
+  test "every injected relationship knows its source resource" do
+    # The AshPostgres migration generator dereferences `source`; a nil
+    # here crashes `mix ash.codegen` in an application that owns the resources.
+    for resource <-
+          @custom_resources ++
+            [AshPki.CertificateAuthority, AshPki.Certificate, AshPki.RevocationList],
+        relationship <- Ash.Resource.Info.relationships(resource) do
+      assert relationship.source == resource,
+             "#{inspect(resource)}.#{relationship.name} has source #{inspect(relationship.source)}"
+    end
+  end
 
   defp ensure_function_exported?(module, fun, arity) do
     Code.ensure_loaded!(module)

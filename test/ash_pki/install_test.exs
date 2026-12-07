@@ -44,20 +44,40 @@ defmodule Mix.Tasks.AshPki.InstallTest do
     test "exposes the documented option schema" do
       info = Mix.Tasks.AshPki.Install.info([], nil)
       assert info.group == :ash_pki
-      assert info.schema == [example: :boolean, yes: :boolean]
-      assert info.aliases == [y: :yes, e: :example]
+      assert info.schema == [yes: :boolean]
+      assert info.aliases == [y: :yes]
+    end
+
+    test "tolerates --example, which the umbrella installer hands to every child" do
+      igniter = setup_project() |> Igniter.compose_task("ash_pki.install", ["--example"])
+      assert Enum.any?(igniter.notices, &(&1 =~ "ash_pki installed"))
     end
   end
 
   describe "domain registration" do
-    test "registers AshPki.Domain in operator's :ash_domains" do
+    test "generates the application's own PKI domain listing the four resources" do
+      result =
+        setup_project()
+        |> Igniter.compose_task("ash_pki.install", [])
+
+      content = generated_source(result, "lib/test/pki.ex")
+
+      assert content =~ "defmodule Test.Pki"
+      assert content =~ "use Ash.Domain"
+
+      for module <- ~w(CertificateAuthority Certificate RevocationList EnrollmentToken) do
+        assert content =~ "resource(Test.#{module})"
+      end
+    end
+
+    test "registers that domain, not the library's, in :ash_domains" do
       result =
         setup_project()
         |> Igniter.compose_task("ash_pki.install", [])
 
       diff = diff(result, only: "config/config.exs")
-      assert diff =~ "AshPki.Domain"
-      assert diff =~ "ash_domains:"
+      assert diff =~ "ash_domains: [Test.Pki]"
+      refute diff =~ "AshPki.Domain"
     end
   end
 
@@ -137,7 +157,7 @@ defmodule Mix.Tasks.AshPki.InstallTest do
         setup_project()
         |> Igniter.compose_task("ash_pki.install", [])
 
-      assert Enum.any?(igniter.notices, &(&1 =~ "mix ash.codegen --name install_ash_pki"))
+      assert Enum.any?(igniter.notices, &(&1 =~ "mix ash.codegen install_ash_pki"))
       assert Enum.any?(igniter.notices, &(&1 =~ "mix ash.setup"))
     end
   end
@@ -187,7 +207,7 @@ defmodule Mix.Tasks.AshPki.InstallTest do
       assert content =~ "defmodule Test.Certificate"
       assert content =~ "use Ash.Resource"
       assert content =~ "otp_app: :test"
-      assert content =~ "domain: AshPki.Domain"
+      assert content =~ "domain: Test.Pki"
       assert content =~ "data_layer: AshPostgres.DataLayer"
       assert content =~ "extensions: [AshPki.Resource.Certificate]"
       assert content =~ ~s|table("certificates")|
@@ -246,7 +266,7 @@ defmodule Mix.Tasks.AshPki.InstallTest do
       assert content =~ ~s|table("revocation_lists")|
     end
 
-    test "Certificate, CertificateAuthority, and RevocationList carry authorizer + admin bypass" do
+    test "all four resources carry authorizer + admin bypass" do
       result =
         setup_project()
         |> Igniter.compose_task("ash_pki.install", [])
@@ -254,7 +274,8 @@ defmodule Mix.Tasks.AshPki.InstallTest do
       for path <- [
             "lib/test/certificate_authority.ex",
             "lib/test/certificate.ex",
-            "lib/test/revocation_list.ex"
+            "lib/test/revocation_list.ex",
+            "lib/test/enrollment_token.ex"
           ] do
         content = generated_source(result, path)
 
@@ -281,6 +302,7 @@ defmodule Mix.Tasks.AshPki.InstallTest do
       assert content =~ "data_layer: AshPostgres.DataLayer"
       assert content =~ ~s|table("enrollment_tokens")|
       assert content =~ "repo(Test.Repo)"
+      assert content =~ "actor_attribute_equals(:part, :enroller)"
       refute content =~ "pki do"
     end
 

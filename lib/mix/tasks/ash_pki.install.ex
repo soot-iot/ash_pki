@@ -2,7 +2,7 @@ defmodule Mix.Tasks.AshPki.Install.Docs do
   @moduledoc false
 
   def short_doc do
-    "Installs ash_pki: registers AshPki.Domain, generates AshPostgres-backed resources, creates priv/pki"
+    "Installs ash_pki: generates a PKI domain with AshPostgres-backed resources and registers them"
   end
 
   def example do
@@ -13,42 +13,33 @@ defmodule Mix.Tasks.AshPki.Install.Docs do
     """
     #{short_doc()}
 
-    `AshPki.Domain` ships its `CertificateAuthority`, `Certificate`,
-    `RevocationList`, and `EnrollmentToken` resources as concrete
-    library modules. The installer registers that domain in the
-    operator's `:ash_domains` config rather than generating empty stub
-    copies of the library defaults.
+    The library's own `AshPki.CertificateAuthority`, `AshPki.Certificate`,
+    `AshPki.RevocationList` and `AshPki.EnrollmentToken` keep their rows
+    in ETS, which is fine for a demo and useless for an application. The
+    installer therefore composes `ash_postgres.install` (the Repo and the
+    `:ash_postgres` dep) and generates, under `lib/<app>/`:
 
-    The library defaults run on `Ash.DataLayer.Ets` so the ash_pki
-    test suite can run with zero infra, but Postgres is mandatory in
-    the soot stack. The installer therefore composes
-    `ash_postgres.install` (wiring the consumer's Repo + the
-    `:ash_postgres` dep) and generates four AshPostgres-backed
-    consumer resource modules under `lib/<app>/`:
+      * `<App>.Pki`                  - the Ash domain owning the four resources
+      * `<App>.CertificateAuthority` - table `certificate_authorities`
+      * `<App>.Certificate`          - table `certificates`
+      * `<App>.RevocationList`       - table `revocation_lists`
+      * `<App>.EnrollmentToken`      - table `enrollment_tokens`
 
-      * `<App>.CertificateAuthority` — table `certificate_authorities`
-      * `<App>.Certificate`          — table `certificates`
-      * `<App>.RevocationList`       — table `revocation_lists`
-      * `<App>.EnrollmentToken`      — table `enrollment_tokens`
+    Each resource applies the matching `AshPki.Resource.<Name>` extension,
+    names its siblings in a `pki do ... end` block, and carries the same
+    default policies as the library's resources. `<App>.Pki` is added to
+    the application's `:ash_domains`, which is what lets `mix ash.codegen`
+    see the resources and generate their migrations.
 
-    Each generated module applies the matching
-    `AshPki.Resource.<Name>` extension and (for the three resources
-    with sibling references) declares the relationship targets via the
-    `pki do … end` block. The four modules are then registered in
-    `config/config.exs` under `:ash_pki, <key>:`, which is what
-    `AshPki.certificate_authority/0` and friends (and through them the
-    `mix ash_pki.*` tasks) resolve. Operators own the generated files
-    post-install — edit `postgres do … end` blocks, add custom
-    actions, etc. as needed.
+    The resources are also registered under `config :ash_pki`, which is
+    what `AshPki.certificate_authority/0` and friends (and through them
+    the `mix ash_pki.*` tasks and libraries built on `ash_pki`) resolve.
 
-    The installer also creates `priv/pki/.gitkeep` (the on-disk trust
-    material output dir) and imports the `:ash_pki` formatter rules.
-    The key strategy is not configured here: it is a per-CA attribute
-    (`key_strategy`, default `:software`), not application config.
+    You own the generated files: add attributes, actions, multitenancy,
+    widen the policies.
 
-    Composed by `mix soot.install`; can also be run standalone.
-
-    See `GENERATOR-SPEC.md` in the `soot` package for the full design.
+    The installer also creates `priv/pki/.gitkeep` (output directory for
+    exported certificates) and imports the `:ash_pki` formatter rules.
 
     ## Example
 
@@ -58,10 +49,7 @@ defmodule Mix.Tasks.AshPki.Install.Docs do
 
     ## Options
 
-      * `--example` — same shape as the rest of the Soot installers;
-        currently a no-op for `ash_pki` since the framework's resources
-        compile against the shipped defaults.
-      * `--yes` — answer yes to dependency-fetching prompts.
+      * `--yes` - answer yes to dependency-fetching prompts.
     """
   end
 end
@@ -87,9 +75,9 @@ if Code.ensure_loaded?(Igniter) do
         example: __MODULE__.Docs.example(),
         only: nil,
         composes: ["ash_postgres.install"],
-        schema: [example: :boolean, yes: :boolean],
-        defaults: [example: false, yes: false],
-        aliases: [y: :yes, e: :example]
+        schema: [yes: :boolean],
+        defaults: [yes: false],
+        aliases: [y: :yes]
       }
     end
 
@@ -97,28 +85,64 @@ if Code.ensure_loaded?(Igniter) do
     def igniter(igniter) do
       igniter
       |> Igniter.Project.Formatter.import_dep(:ash_pki)
-      |> register_domain()
       |> compose_ash_postgres()
       |> generate_consumer_resources()
+      |> generate_domain()
+      |> register_domain()
       |> register_consumer_resources()
       |> create_pki_dir_placeholder()
       |> note_next_steps()
     end
 
+    # The application's own domain. Resources that merely name a domain
+    # without being listed in it (the library's `AshPki.Domain` tolerates
+    # that) are invisible to everything that walks `:ash_domains`,
+    # `mix ash.codegen` first of all, so they would never get tables.
+    defp generate_domain(igniter) do
+      domain = domain_module_name(igniter)
+      {exists?, igniter} = Igniter.Project.Module.module_exists(igniter, domain)
+
+      if exists? do
+        igniter
+      else
+        resources =
+          Enum.map_join(@resource_keys, "\n", fn key ->
+            "    resource #{inspect(consumer_module_name(igniter, key))}"
+          end)
+
+        Igniter.Project.Module.create_module(igniter, domain, """
+        @moduledoc \"\"\"
+        The application's PKI: certificate authorities, the certificates
+        they issued, their revocation lists and enrollment tokens.
+        Generated by `mix ash_pki.install`.
+        \"\"\"
+
+        use Ash.Domain, otp_app: :#{otp_app(igniter)}
+
+        resources do
+        #{resources}
+        end
+        """)
+      end
+    end
+
     defp register_domain(igniter) do
       app = Igniter.Project.Application.app_name(igniter)
+      domain = domain_module_name(igniter)
 
       Igniter.Project.Config.configure(
         igniter,
         "config.exs",
         app,
         [:ash_domains],
-        [AshPki.Domain],
+        [domain],
         updater: fn list ->
-          Igniter.Code.List.prepend_new_to_list(list, AshPki.Domain)
+          Igniter.Code.List.prepend_new_to_list(list, domain)
         end
       )
     end
+
+    defp domain_module_name(igniter), do: Igniter.Project.Module.module_name(igniter, "Pki")
 
     # `ash_postgres.install` handles the `:ash_postgres` dep, the Repo
     # module, the `:ecto_repos` config, and dev/test/runtime DB URLs.
@@ -190,7 +214,7 @@ if Code.ensure_loaded?(Igniter) do
 
       use Ash.Resource,
         otp_app: :#{otp_app(igniter)},
-        domain: AshPki.Domain,
+        domain: #{inspect(domain_module_name(igniter))},
         data_layer: AshPostgres.DataLayer,
         authorizers: [Ash.Policy.Authorizer],
         extensions: [AshPki.Resource.CertificateAuthority]
@@ -238,7 +262,7 @@ if Code.ensure_loaded?(Igniter) do
 
       use Ash.Resource,
         otp_app: :#{otp_app(igniter)},
-        domain: AshPki.Domain,
+        domain: #{inspect(domain_module_name(igniter))},
         data_layer: AshPostgres.DataLayer,
         authorizers: [Ash.Policy.Authorizer],
         extensions: [AshPki.Resource.Certificate]
@@ -286,7 +310,7 @@ if Code.ensure_loaded?(Igniter) do
 
       use Ash.Resource,
         otp_app: :#{otp_app(igniter)},
-        domain: AshPki.Domain,
+        domain: #{inspect(domain_module_name(igniter))},
         data_layer: AshPostgres.DataLayer,
         authorizers: [Ash.Policy.Authorizer],
         extensions: [AshPki.Resource.RevocationList]
@@ -331,13 +355,26 @@ if Code.ensure_loaded?(Igniter) do
 
       use Ash.Resource,
         otp_app: :#{otp_app(igniter)},
-        domain: AshPki.Domain,
+        domain: #{inspect(domain_module_name(igniter))},
         data_layer: AshPostgres.DataLayer,
+        authorizers: [Ash.Policy.Authorizer],
         extensions: [AshPki.Resource.EnrollmentToken]
 
       postgres do
         table "enrollment_tokens"
         repo #{inspect(repo)}
+      end
+
+      # Mirrors `AshPki.EnrollmentToken`'s default policies (POLICY-SPEC §4.1).
+      policies do
+        bypass actor_attribute_equals(:role, :admin) do
+          authorize_if always()
+        end
+
+        policy always() do
+          access_type :strict
+          authorize_if actor_attribute_equals(:part, :enroller)
+        end
       end
       """
     end
@@ -354,32 +391,34 @@ if Code.ensure_loaded?(Igniter) do
     end
 
     defp note_next_steps(igniter) do
+      domain = inspect(domain_module_name(igniter))
+
       Igniter.add_notice(igniter, """
       ash_pki installed.
 
-      `AshPki.Domain` is registered in `:ash_domains`. The four
-      AshPostgres-backed consumer resources have been generated under
-      `lib/<app>/` (CertificateAuthority, Certificate, RevocationList,
-      EnrollmentToken) and registered in `config/config.exs` under
-      their respective `:ash_pki, <key>:` keys. The Repo module and
-      `:ash_postgres` dep were wired by the composed
+      Generated the `#{domain}` domain and its four AshPostgres-backed
+      resources under `lib/<app>/` (CertificateAuthority, Certificate,
+      RevocationList, EnrollmentToken). `#{domain}` is in `:ash_domains`
+      and the resources are registered under `config :ash_pki`. The Repo
+      module and `:ash_postgres` dep were wired by the composed
       `ash_postgres.install`.
 
-      Operators own the generated resource files — edit
-      `postgres do … end` blocks, add custom actions, etc. as needed.
+      You own the generated files: edit the `postgres do ... end` blocks,
+      add attributes and actions, widen the policies.
 
       Created:
 
         priv/pki/.gitkeep                            Trust material output dir
 
-      CAs created by `mix ash_pki.init` use the `:software` key
-      strategy (private key stored in the CA row's key descriptor).
-
       Next steps:
 
-        mix ash.codegen --name install_ash_pki
+        mix ash.codegen install_ash_pki   # migrations for the four tables
         mix ash.setup
-        mix ash_pki.init       # bootstrap a CA hierarchy under priv/pki
+        mix ash_pki.init                  # bootstrap a root and an intermediate CA
+
+      CAs created by `mix ash_pki.init` use the `:software` key strategy
+      (private key stored in the CA row). For a key in an HSM, see the
+      `register` action and `AshPki.KeyStrategy.PKCS11`.
       """)
     end
   end

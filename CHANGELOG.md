@@ -23,6 +23,22 @@ the project adheres to semantic versioning.
   on connections from those addresses.
 
 ### Changed (breaking)
+- `mix ash_pki.install` generates an `<App>.Pki` domain that lists the
+  four generated resources, points the resources at it and registers it
+  (instead of `AshPki.Domain`) in `:ash_domains`. Before, the generated
+  resources named `AshPki.Domain` without being listed in it, which
+  compiles but hides them from `mix ash.codegen`: an installed
+  application got no migrations and therefore no tables.
+- `mix ash_pki.install` no longer has an `--example` flag (it did
+  nothing).
+- `AshPki.EnrollmentToken` and the generated `EnrollmentToken` resource
+  now have an authorizer and policies like the other three: admins and
+  the new `AshPki.Actors.system(:enroller)` actor only.
+- `EnrollmentToken.consume` fails (stale record) for a token that is
+  already used or expired; it used to stamp `used_at` unconditionally.
+- The Credo check moved from `priv/credo/checks/no_authorize_false.ex`
+  to the compiled module `AshPki.Credo.NoAuthorizeFalse`
+  (`lib/ash_pki/credo/`); `credo` is now an optional dependency.
 - `AshPki.Plug.MTLS` option `header_mode: {:enabled, header}` raises;
   use `header_mode: {:enabled, header, trusted_proxies: [...]}`.
   Unknown options raise. The 403 body's `reason` is a short code
@@ -43,6 +59,13 @@ the project adheres to semantic versioning.
 - `AshPki.KeyStrategy` has a new required callback `csr/3`.
 
 ### Added
+- `AshPki.Plug.CRL` serves the current CRL of each CA, and with
+  `config :ash_pki, crl_base_url:` set, issued certificates carry a CRL
+  distribution point. A parent's CRL lists its revoked subordinate CAs.
+- `AshPki.certificate/0` and `AshPki.revocation_list/0` follow the
+  configured CA's `pki` block when their own config key is unset.
+- `test/integration/generated_app.sh`: installer, migrations and mix
+  tasks in a generated application on Postgres (run in CI).
 - `CertificateAuthority.register`: create a CA on a key that was
   provisioned elsewhere, either a PKCS#11 token key (`:pkcs11`), a CA
   known only by its certificate (`:imported`), or an existing software
@@ -76,6 +99,14 @@ the project adheres to semantic versioning.
   error when the issuer is unknown.
 
 ### Fixed
+- `mix ash.codegen` crashed on consumer-owned `Certificate` and
+  `RevocationList` resources (`nil is not a Spark DSL module`): the
+  injected `belongs_to` relationships had no `source`.
+- CRL sequence numbers were allocated read-then-write; concurrent
+  `publish` calls for one CA are now serialised.
+- The `NoAuthorizeFalse` Credo check honours a
+  `# authorize-bypass: <reason>` comment on the line above, as its own
+  documentation showed.
 - `AshPki.Persistence.load!/2` is idempotent again; with current Ash it
   raised "id: has already been taken" when the CAs were already loaded.
 - `mix ash_pki.import_certs --csv` without `--default-vendor` stored a

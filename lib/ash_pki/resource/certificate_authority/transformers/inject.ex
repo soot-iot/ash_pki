@@ -8,6 +8,7 @@ defmodule AshPki.Resource.CertificateAuthority.Transformers.Inject do
 
   @impl true
   def before?(Ash.Resource.Transformers.BelongsToAttribute), do: true
+  def before?(Ash.Resource.Transformers.SetRelationshipSource), do: true
   def before?(_), do: false
 
   @impl true

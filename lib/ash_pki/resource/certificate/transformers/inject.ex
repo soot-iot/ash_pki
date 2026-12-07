@@ -22,6 +22,7 @@ defmodule AshPki.Resource.Certificate.Transformers.Inject do
   # `:issuer_id` ourselves and pass `define_attribute?: false`.
   @impl true
   def before?(Ash.Resource.Transformers.BelongsToAttribute), do: true
+  def before?(Ash.Resource.Transformers.SetRelationshipSource), do: true
   def before?(_), do: false
 
   @impl true
