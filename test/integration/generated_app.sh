@@ -103,6 +103,17 @@ step "mix ash_pki.init"
 mix ash_pki.init --out priv/pki
 test ! -e priv/pki/ash_pki.json || { echo "ash_pki.json written for a durable data layer"; exit 1; }
 
+step "The written bundles hold two certificates each"
+for bundle in server_chain.pem trust_bundle.pem; do
+  count="$(openssl crl2pkcs7 -nocrl -certfile "priv/pki/$bundle" |
+    openssl pkcs7 -print_certs -noout | grep -c '^subject')"
+  test "$count" = 2 || { echo "$bundle holds $count certificate(s), expected 2"; exit 1; }
+  if grep -q -e '-----END CERTIFICATE----------BEGIN' "priv/pki/$bundle"; then
+    echo "$bundle joins two PEM blocks on one line"; exit 1
+  fi
+done
+openssl verify -CAfile priv/pki/trust_bundle.pem priv/pki/server_cert.pem
+
 step "mix ash_pki.init a second time must fail (CA names are unique), not duplicate"
 if mix ash_pki.init --out priv/pki >/dev/null 2>&1; then
   echo "second ash_pki.init succeeded"; exit 1

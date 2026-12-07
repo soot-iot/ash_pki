@@ -31,10 +31,18 @@ the project adheres to semantic versioning.
 - The CA key descriptor (the private key of a `:software` CA) is no
   longer handed to every actor that may read CA rows. A field policy on
   `AshPki.CertificateAuthority` and on the installer-generated resource
-  shows it to the `:issuer`, `:crl_publisher` and `:trust_loader` system
-  actors only; the `:admin` role gets `%Ash.ForbiddenField{}`.
+  shows it to the `:issuer` and `:crl_publisher` system actors only, the
+  two that sign; `:trust_loader` and the `:admin` role get
+  `%Ash.ForbiddenField{}`.
 
 ### Fixed
+- `mix ash_pki.init` glued PEM blocks together as they were stored. Read
+  back from Postgres a PEM has no trailing newline, so `server_chain.pem`
+  and `trust_bundle.pem` had `-----END CERTIFICATE-----` and
+  `-----BEGIN CERTIFICATE-----` on one line and TLS libraries read only
+  the first certificate. Bundles are now built with
+  `AshPki.PKI.join_pems/1`, which ends every block with exactly one
+  newline.
 - `AshPki.Plug.MTLS` defaulted `:certificate` to the library's
   ETS-backed `AshPki.Certificate` instead of the resource registered
   under `config :ash_pki`, so a pipeline without the explicit option
@@ -53,7 +61,12 @@ the project adheres to semantic versioning.
   `install_ash_pki` and removes the `ash.codegen initialize` that the
   composed `ash_postgres.install` queues on every run. Two installers
   run one after the other each produced a migration called
-  `initialize`, which Ecto refuses to run.
+  `initialize`, which Ecto refuses to run. One codegen with one name is
+  queued: `install_ash_pki` when this installer generated resources
+  (replacing names queued by installers composed before it), otherwise
+  whatever was queued. `soot_core` and `soot_telemetry` follow the same
+  rule, so a composed install yields one migration named after the
+  outermost installer that generated something, not an `_and_` chain.
 - `:simple_sat` is a regular dependency: the library's resources have
   policies, and without a SAT solver every authorized call raised.
 

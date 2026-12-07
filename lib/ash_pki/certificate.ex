@@ -23,7 +23,7 @@ defmodule AshPki.Certificate do
     private? false
   end
 
-  # Default policies (POLICY-SPEC §4.1). `:issuer` covers
+  # Default policies (soot docs/POLICY-SPEC.md §4.1). `:issuer` covers
   # certificate issuance (CA load + leaf insert via the
   # `IssueCertificate` change) and bulk import. `:mtls_resolver`
   # covers the per-request fingerprint lookup. `:crl_publisher`

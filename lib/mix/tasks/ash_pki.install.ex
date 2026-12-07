@@ -233,21 +233,26 @@ if Code.ensure_loaded?(Igniter) do
     # after another installer that did the same, that yields a second
     # migration called `initialize`, and Ecto refuses to run two
     # migrations with one name. So the `initialize` this task caused is
-    # taken out again, and the migration for the resources generated
-    # here is named after this installer. When nothing was generated
-    # here, no codegen is left queued on this task's account.
+    # taken out again.
+    #
+    # `Ash.Igniter.codegen/2` chains the names it is given with `_and_`,
+    # which is undone here. One `ash.codegen` run writes one migration holding every pending
+    # table, so one name is queued: this installer's when it generated
+    # resources (it then stands in for whatever the installers composed
+    # before it had queued), otherwise the names that were queued are
+    # left as they are. soot_core and soot_telemetry follow the same
+    # rule, so the migration of a composed install carries the name of
+    # the outermost installer that generated something.
     defp name_codegen(igniter, generated?) do
       {codegen, others} = Enum.split_with(igniter.tasks, &match?({"ash.codegen", [_ | _]}, &1))
 
-      names =
+      queued =
         codegen
         |> Enum.flat_map(fn {_task, [name | _]} -> String.split(name, "_and_") end)
-        |> Enum.reject(&(&1 in ["initialize", @codegen_name]))
+        |> Enum.reject(&(&1 == "initialize"))
         |> Enum.uniq()
 
-      names = if generated?, do: names ++ [@codegen_name], else: names
-
-      case names do
+      case if(generated?, do: [@codegen_name], else: queued) do
         [] ->
           %{igniter | tasks: others}
 
@@ -328,7 +333,7 @@ if Code.ensure_loaded?(Igniter) do
         revocation_list #{inspect(revocation_list)}
       end
 
-      # Mirrors `AshPki.CertificateAuthority`'s default policies (POLICY-SPEC §4.1).
+      # Mirrors `AshPki.CertificateAuthority`'s default policies (soot docs/POLICY-SPEC.md §4.1).
       policies do
         bypass actor_attribute_equals(:role, :admin) do
           authorize_if always()
@@ -343,16 +348,15 @@ if Code.ensure_loaded?(Igniter) do
       end
 
       # The key descriptor of a `:software` CA holds its private key. Only
-      # the subsystems that sign or load CAs see it; for every other actor,
-      # the admin bypass above included, the field reads as
-      # `%Ash.ForbiddenField{}`.
+      # the subsystems that sign with it (`:issuer`, `:crl_publisher`) see
+      # it; for every other actor, the `:trust_loader` and the admin bypass
+      # above included, the field reads as `%Ash.ForbiddenField{}`.
       field_policies do
         private_fields :include
 
         field_policy :key_descriptor do
           authorize_if actor_attribute_equals(:part, :issuer)
           authorize_if actor_attribute_equals(:part, :crl_publisher)
-          authorize_if actor_attribute_equals(:part, :trust_loader)
         end
 
         field_policy :* do
@@ -393,7 +397,7 @@ if Code.ensure_loaded?(Igniter) do
         certificate_authority #{inspect(certificate_authority)}
       end
 
-      # Mirrors `AshPki.Certificate`'s default policies (POLICY-SPEC §4.1).
+      # Mirrors `AshPki.Certificate`'s default policies (soot docs/POLICY-SPEC.md §4.1).
       policies do
         bypass actor_attribute_equals(:role, :admin) do
           authorize_if always()
@@ -442,7 +446,7 @@ if Code.ensure_loaded?(Igniter) do
         certificate #{inspect(certificate)}
       end
 
-      # Mirrors `AshPki.RevocationList`'s default policies (POLICY-SPEC §4.1).
+      # Mirrors `AshPki.RevocationList`'s default policies (soot docs/POLICY-SPEC.md §4.1).
       policies do
         bypass actor_attribute_equals(:role, :admin) do
           authorize_if always()
@@ -482,7 +486,7 @@ if Code.ensure_loaded?(Igniter) do
         repo #{inspect(repo)}
       end
 
-      # Mirrors `AshPki.EnrollmentToken`'s default policies (POLICY-SPEC §4.1).
+      # Mirrors `AshPki.EnrollmentToken`'s default policies (soot docs/POLICY-SPEC.md §4.1).
       policies do
         bypass actor_attribute_equals(:role, :admin) do
           authorize_if always()

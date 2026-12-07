@@ -95,12 +95,23 @@ defmodule Mix.Tasks.AshPki.Init do
       Mix.shell().info("    wrote #{Path.join(out, "ash_pki.json")} (CA store)")
     end
 
-    write!(out, "root_ca.pem", root.certificate_pem)
-    write!(out, "intermediate_ca.pem", intermediate.certificate_pem)
-    write!(out, "server_cert.pem", server_cert.certificate_pem)
-    write!(out, "server_chain.pem", server_cert.certificate_pem <> intermediate.certificate_pem)
+    write!(out, "root_ca.pem", AshPki.PKI.join_pems([root.certificate_pem]))
+    write!(out, "intermediate_ca.pem", AshPki.PKI.join_pems([intermediate.certificate_pem]))
+    write!(out, "server_cert.pem", AshPki.PKI.join_pems([server_cert.certificate_pem]))
+
+    write!(
+      out,
+      "server_chain.pem",
+      AshPki.PKI.join_pems([server_cert.certificate_pem, intermediate.certificate_pem])
+    )
+
     write!(out, "server_key.pem", X509.PrivateKey.to_pem(server_key))
-    write!(out, "trust_bundle.pem", root.certificate_pem <> intermediate.certificate_pem)
+
+    write!(
+      out,
+      "trust_bundle.pem",
+      AshPki.PKI.join_pems([root.certificate_pem, intermediate.certificate_pem])
+    )
 
     Mix.shell().info("""
 

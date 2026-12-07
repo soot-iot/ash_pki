@@ -45,6 +45,20 @@ defmodule AshPki.PKI do
   end
 
   @doc """
+  Join PEM blocks into one bundle.
+
+  Every block ends up terminated by exactly one newline, whatever
+  whitespace it came with. A PEM read back from a string attribute has
+  lost its trailing newline, and two such blocks glued together put
+  `-----END CERTIFICATE-----` and `-----BEGIN CERTIFICATE-----` on one
+  line, after which TLS libraries read the first certificate only.
+  """
+  @spec join_pems([pem()]) :: pem()
+  def join_pems(pems) when is_list(pems) do
+    Enum.map_join(pems, &(String.trim(&1) <> "\n"))
+  end
+
+  @doc """
   Parse a PEM bundle and return the leaf followed by intermediates and root,
   in the order they appear in the bundle.
   """

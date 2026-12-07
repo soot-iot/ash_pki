@@ -40,7 +40,7 @@ defmodule AshPki.EnrollmentToken do
     private? false
   end
 
-  # Default policies (POLICY-SPEC §4.1). `:enroller` is the subsystem
+  # Default policies (soot docs/POLICY-SPEC.md §4.1). `:enroller` is the subsystem
   # that mints tokens and redeems them during device enrollment.
   policies do
     bypass actor_attribute_equals(:role, :admin) do

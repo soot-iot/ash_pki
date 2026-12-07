@@ -14,8 +14,8 @@ defmodule AshPki.Actors do
       passes its own actor for user-initiated operations like
       `Certificate.issue/3` from an admin UI.
 
-  See the umbrella `soot/POLICY-SPEC.md` for the cross-library actor
-  contract. Operator apps generate their own `MyApp.Actors` which
+  See [POLICY-SPEC](https://github.com/soot-iot/soot/blob/main/docs/POLICY-SPEC.md)
+  in the `soot` repository for the cross-library actor contract. Operator apps generate their own `MyApp.Actors` which
   re-exports the `system/1,2` and adds project-specific actors.
   """
 

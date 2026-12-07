@@ -342,9 +342,9 @@ material is stored and used. The strategy is a per-CA attribute
   private, `sensitive?` attribute: it is redacted when a CA record is
   inspected or logged, no action accepts it as plain input, and a field
   policy on the shipped and the generated `CertificateAuthority`
-  hands it only to the `:issuer`, `:crl_publisher` and `:trust_loader`
-  system actors. Every other actor that may read CAs, the `:admin` role
-  included, gets `%Ash.ForbiddenField{}` in its place. A resource you
+  hands it only to the `:issuer` and `:crl_publisher` system actors,
+  the ones that sign. Every other actor that may read CAs, `:trust_loader`
+  and the `:admin` role included, gets `%Ash.ForbiddenField{}` in its place. A resource you
   write yourself on the `AshPki.Resource.CertificateAuthority` extension
   needs the same `field_policies` block (copy it from
   `AshPki.CertificateAuthority`); calls with `authorize?: false` bypass

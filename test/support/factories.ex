@@ -2,7 +2,7 @@ defmodule AshPki.Test.Factories do
   @moduledoc false
 
   # Factories use `authorize?: false` for setup. Allowed in
-  # `test/support/` per POLICY-SPEC §5.1; mirrors upstream Ash test
+  # `test/support/` per soot docs/POLICY-SPEC.md §5.1; mirrors upstream Ash test
   # convention (`Example.User |> Ash.create!(authorize?: false)`).
 
   def fresh_root!(name \\ "test-root") do

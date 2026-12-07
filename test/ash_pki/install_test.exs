@@ -226,8 +226,35 @@ defmodule Mix.Tasks.AshPki.InstallTest do
         |> Ash.Igniter.codegen("install_other")
         |> Igniter.compose_task("ash_pki.install", [])
 
-      assert [{"ash.codegen", ["install_other_and_install_ash_pki"]}] =
+      assert [{"ash.codegen", ["install_ash_pki"]}] =
                Enum.filter(igniter.tasks, &match?({"ash.codegen", _}, &1))
+    end
+
+    test "leaves another installer's codegen name alone when nothing is generated here" do
+      igniter =
+        setup_project()
+        |> Igniter.compose_task("ash_pki.install", [])
+        |> apply_igniter!()
+        |> Ash.Igniter.codegen("initialize")
+        |> Ash.Igniter.codegen("install_other")
+        |> Igniter.compose_task("ash_pki.install", [])
+
+      assert [{"ash.codegen", ["install_other"]}] =
+               Enum.filter(igniter.tasks, &match?({"ash.codegen", _}, &1))
+    end
+
+    test "the generated CertificateAuthority shows its key descriptor to the signing actors only" do
+      igniter = setup_project() |> Igniter.compose_task("ash_pki.install", [])
+
+      source = igniter.rewrite |> Rewrite.source!("lib/test/certificate_authority.ex")
+      content = Rewrite.Source.get(source, :content)
+
+      [_, field_policy] = String.split(content, "field_policy :key_descriptor do", parts: 2)
+      [field_policy, _] = String.split(field_policy, "end", parts: 2)
+
+      assert field_policy =~ ":issuer"
+      assert field_policy =~ ":crl_publisher"
+      refute field_policy =~ ":trust_loader"
     end
 
     test "queues no codegen when the resources are already there" do

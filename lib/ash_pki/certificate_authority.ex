@@ -20,7 +20,7 @@ defmodule AshPki.CertificateAuthority do
     private? false
   end
 
-  # Default policies (POLICY-SPEC §4.1). Operators overriding this
+  # Default policies (soot docs/POLICY-SPEC.md §4.1). Operators overriding this
   # resource (`MyApp.CertificateAuthority`) get their own policies
   # block; they widen the allow set for their roles.
   policies do
@@ -37,16 +37,15 @@ defmodule AshPki.CertificateAuthority do
   end
 
   # The key descriptor of a `:software` CA holds its private key. Only
-  # the subsystems that sign or load CAs see it; for every other actor,
-  # the admin bypass above included, the field reads as
-  # `%Ash.ForbiddenField{}`.
+  # the subsystems that sign with it (`:issuer`, `:crl_publisher`) see
+  # it; for every other actor, the `:trust_loader` and the admin bypass
+  # above included, the field reads as `%Ash.ForbiddenField{}`.
   field_policies do
     private_fields :include
 
     field_policy :key_descriptor do
       authorize_if actor_attribute_equals(:part, :issuer)
       authorize_if actor_attribute_equals(:part, :crl_publisher)
-      authorize_if actor_attribute_equals(:part, :trust_loader)
     end
 
     field_policy :* do

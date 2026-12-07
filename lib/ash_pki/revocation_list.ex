@@ -23,7 +23,7 @@ defmodule AshPki.RevocationList do
     private? false
   end
 
-  # Default policies (POLICY-SPEC §4.1). `:crl_publisher` covers
+  # Default policies (soot docs/POLICY-SPEC.md §4.1). `:crl_publisher` covers
   # publish + supersede. `:trust_loader` reads CRLs when assembling
   # the trust store.
   policies do

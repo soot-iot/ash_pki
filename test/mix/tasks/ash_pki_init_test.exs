@@ -41,6 +41,44 @@ defmodule Mix.Tasks.AshPki.InitTest do
     assert {:ok, _} = :public_key.pkix_path_validation(X509.Certificate.to_der(root), chain, [])
   end
 
+  test "the bundles hold two certificates each, also when the stored PEMs lost their newline",
+       %{out: out} do
+    Mix.shell(Mix.Shell.Quiet)
+    Mix.Tasks.AshPki.Init.run(["--out", out])
+
+    for {file, subjects} <- [
+          {"server_chain.pem", ["/CN=localhost", "/CN=AshPki Intermediate CA"]},
+          {"trust_bundle.pem", ["/CN=AshPki Root CA", "/CN=AshPki Intermediate CA"]}
+        ] do
+      pem = File.read!(Path.join(out, file))
+
+      refute pem =~ "----------"
+      assert String.ends_with?(pem, "-----END CERTIFICATE-----\n")
+      assert {:ok, certs} = AshPki.PKI.parse_chain(pem)
+      assert Enum.map(certs, &AshPki.PKI.subject_string/1) == subjects
+    end
+  end
+
+  test "join_pems/1 ends every block with exactly one newline" do
+    cert = fn cn ->
+      X509.PrivateKey.new_ec(:secp256r1)
+      |> X509.Certificate.self_signed(cn)
+      |> X509.Certificate.to_pem()
+    end
+
+    a = cert.("/CN=a")
+    b = cert.("/CN=b")
+
+    for pems <- [[String.trim(a), String.trim(b)], [a <> "\n\n", "\n" <> b], [a, b]] do
+      joined = AshPki.PKI.join_pems(pems)
+
+      assert joined == String.trim(a) <> "\n" <> String.trim(b) <> "\n"
+      assert {:ok, [_, _]} = AshPki.PKI.parse_chain(joined)
+    end
+
+    assert AshPki.PKI.join_pems([]) == ""
+  end
+
   describe "with resources registered under config :ash_pki" do
     alias AshPki.Test.Custom
 

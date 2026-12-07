@@ -58,6 +58,15 @@ check.(
     not (inspect(as_issuer, limit: :infinity, printable_limit: :infinity) =~ "PRIVATE KEY")
 )
 
+{:ok, as_trust_loader} =
+  ca.get_by_name("intermediate", actor: AshPki.Actors.system(:trust_loader))
+
+check.(
+  "the :trust_loader subsystem reads the CA but not its key descriptor",
+  match?(%Ash.ForbiddenField{}, as_trust_loader.key_descriptor) and
+    is_binary(as_trust_loader.certificate_pem)
+)
+
 # -- mTLS against Postgres ------------------------------------------------
 device = "priv/pki/device-001.cert.pem" |> File.read!() |> X509.Certificate.from_pem!()
 # No :certificate option: the plug has to find the application's

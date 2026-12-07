@@ -34,6 +34,33 @@ defmodule AshPki.PoliciesTest do
                |> Ash.read(actor: Actors.system(:trust_loader))
     end
 
+    test ":trust_loader reads CAs without their key descriptor", %{root: root} do
+      assert {:ok, [_ | _] = rows} =
+               Ash.read(AshPki.CertificateAuthority, actor: Actors.system(:trust_loader))
+
+      for row <- rows do
+        assert %Ash.ForbiddenField{} = row.key_descriptor
+        assert is_binary(row.certificate_pem)
+      end
+
+      assert {:ok, loaded} =
+               Ash.load(root, [:key_descriptor],
+                 actor: Actors.system(:trust_loader),
+                 reuse_values?: false
+               )
+
+      assert %Ash.ForbiddenField{} = loaded.key_descriptor
+    end
+
+    test ":issuer and :crl_publisher read the key descriptor", %{root: root} do
+      for part <- [:issuer, :crl_publisher] do
+        assert {:ok, ca} =
+                 Ash.get(AshPki.CertificateAuthority, root.id, actor: Actors.system(part))
+
+        assert %{"private_key_pem" => "-----BEGIN" <> _} = ca.key_descriptor
+      end
+    end
+
     test ":crl_publisher can read", %{intermediate: int} do
       assert {:ok, ^int} =
                Ash.get(AshPki.CertificateAuthority, int.id, actor: Actors.system(:crl_publisher))
