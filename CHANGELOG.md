@@ -36,6 +36,12 @@ the project adheres to semantic versioning.
   `%Ash.ForbiddenField{}`.
 
 ### Fixed
+- `mix ash_pki.install` run again after a generated resource was
+  deleted generates it again, and queued a second
+  `ash.codegen install_ash_pki`: two migrations of one name, which Ecto
+  refuses to run. The name now gets a numeric suffix
+  (`install_ash_pki_2`, `_3`, ...) when a migration carrying it exists
+  in `priv/<repo>/migrations`.
 - `mix ash_pki.init` glued PEM blocks together as they were stored. Read
   back from Postgres a PEM has no trailing newline, so `server_chain.pem`
   and `trust_bundle.pem` had `-----END CERTIFICATE-----` and

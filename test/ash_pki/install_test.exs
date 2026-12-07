@@ -268,6 +268,30 @@ defmodule Mix.Tasks.AshPki.InstallTest do
       assert Enum.filter(igniter.tasks, &match?({"ash.codegen", _}, &1)) == []
     end
 
+    test "generating resources when a migration already carries the name: a suffix" do
+      migration = "defmodule Test.Repo.Migrations.InstallAshPki do\nend\n"
+
+      queued = fn files ->
+        result =
+          test_project(files: Map.new(files, &{"priv/repo/migrations/#{&1}.exs", migration}))
+          |> Igniter.compose_task("ash_pki.install", [])
+
+        for {"ash.codegen", [name]} <- result.tasks, do: name
+      end
+
+      assert queued.(["20260101000000_install_ash_pki_extensions_1"]) == ["install_ash_pki"]
+
+      assert queued.([
+               "20260101000000_install_ash_pki_extensions_1",
+               "20260101000001_install_ash_pki"
+             ]) == ["install_ash_pki_2"]
+
+      assert queued.([
+               "20260101000001_install_ash_pki",
+               "20260201000000_install_ash_pki_2"
+             ]) == ["install_ash_pki_3"]
+    end
+
     test "notice mentions ash.codegen + ash.setup" do
       igniter =
         setup_project()

@@ -136,4 +136,26 @@ mix ash_pki.import_certs --issuer vendor --csv "$work/vendor/manifest.csv"
 step "Checks inside the application"
 mix run "$repo/test/integration/generated_app_check.exs" "$work/vendor"
 
+# Last, because it rewrites the schema: a resource that is gone (file,
+# snapshot and table) is generated again by the installer, and the
+# migration for it must not reuse the name of the first one, or Ecto
+# refuses to migrate at all.
+step "Re-installing after a generated resource was deleted: a second, differently named migration"
+mix run --no-start -e '
+  {:ok, _} = Application.ensure_all_started(:ecto_sql)
+  {:ok, _} = Application.ensure_all_started(:postgrex)
+  {:ok, _} = PkiHost.Repo.start_link()
+  PkiHost.Repo.query!("DROP TABLE enrollment_tokens")
+' || { echo "could not drop enrollment_tokens"; exit 1; }
+rm lib/pki_host/enrollment_token.ex
+rm -rf priv/resource_snapshots/repo/enrollment_tokens
+mix ash_pki.install --yes
+test -f lib/pki_host/enrollment_token.ex || { echo "installer did not generate EnrollmentToken again"; exit 1; }
+ls priv/repo/migrations/*_install_ash_pki_2.exs >/dev/null ||
+  { echo "no migration named install_ash_pki_2: $(ls priv/repo/migrations)"; exit 1; }
+test "$(ls priv/repo/migrations/*_install_ash_pki.exs | wc -l)" = 1 ||
+  { echo "two migrations named install_ash_pki"; exit 1; }
+mix ash.migrate
+mix ash.codegen --check
+
 step "generated app OK"
