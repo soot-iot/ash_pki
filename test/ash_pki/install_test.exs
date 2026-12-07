@@ -109,6 +109,65 @@ defmodule Mix.Tasks.AshPki.InstallTest do
     end
   end
 
+  describe "what Ash needs to compile and authorize the generated resources" do
+    test "sets default_string_length_count when the host has not" do
+      content =
+        setup_project()
+        |> Igniter.compose_task("ash_pki.install", [])
+        |> generated_source("config/config.exs")
+
+      assert content =~ "config :ash, default_string_length_count: :codepoints"
+    end
+
+    test "keeps a default_string_length_count the host already chose" do
+      result =
+        test_project(
+          files: %{
+            "config/config.exs" => """
+            import Config
+            config :ash, default_string_length_count: :graphemes
+            """
+          }
+        )
+        |> Igniter.compose_task("ash_pki.install", [])
+
+      content = generated_source(result, "config/config.exs")
+      assert content =~ "default_string_length_count: :graphemes"
+      refute content =~ ":codepoints"
+    end
+
+    test "adds :simple_sat when the host has no SAT solver" do
+      setup_project()
+      |> Igniter.compose_task("ash_pki.install", [])
+      |> assert_has_patch("mix.exs", """
+      + |      {:simple_sat, "~> 0.1"}
+      """)
+    end
+
+    for solver <- [:picosat_elixir, :simple_sat] do
+      test "leaves the deps alone when the host already has #{solver}" do
+        setup_project()
+        |> Igniter.Project.Deps.add_dep({unquote(solver), ">= 0.0.0"})
+        |> apply_igniter!()
+        |> Igniter.compose_task("ash_pki.install", [])
+        |> assert_unchanged("mix.exs")
+      end
+    end
+  end
+
+  describe "the CA key descriptor" do
+    test "the generated CertificateAuthority restricts it with a field policy" do
+      content =
+        setup_project()
+        |> Igniter.compose_task("ash_pki.install", [])
+        |> generated_source("lib/test/certificate_authority.ex")
+
+      assert content =~ "field_policies do"
+      assert content =~ "private_fields(:include)"
+      assert content =~ "field_policy :key_descriptor do"
+    end
+  end
+
   describe "idempotency" do
     test "running twice is a no-op on .formatter.exs" do
       setup_project()
@@ -150,6 +209,36 @@ defmodule Mix.Tasks.AshPki.InstallTest do
         |> Igniter.compose_task("ash_pki.install", [])
 
       assert Enum.any?(igniter.notices, &(&1 =~ "AshPostgres-backed"))
+    end
+
+    test "queues one codegen named after this installer when it generated resources" do
+      igniter = setup_project() |> Igniter.compose_task("ash_pki.install", [])
+
+      assert [{"ash.codegen", ["install_ash_pki"]}] =
+               Enum.filter(igniter.tasks, &match?({"ash.codegen", _}, &1))
+    end
+
+    test "takes the `initialize` codegen of ash_postgres.install out again" do
+      igniter =
+        setup_project()
+        |> Ash.Igniter.codegen("initialize")
+        |> Ash.Igniter.codegen("initialize")
+        |> Ash.Igniter.codegen("install_other")
+        |> Igniter.compose_task("ash_pki.install", [])
+
+      assert [{"ash.codegen", ["install_other_and_install_ash_pki"]}] =
+               Enum.filter(igniter.tasks, &match?({"ash.codegen", _}, &1))
+    end
+
+    test "queues no codegen when the resources are already there" do
+      igniter =
+        setup_project()
+        |> Igniter.compose_task("ash_pki.install", [])
+        |> apply_igniter!()
+        |> Ash.Igniter.codegen("initialize")
+        |> Igniter.compose_task("ash_pki.install", [])
+
+      assert Enum.filter(igniter.tasks, &match?({"ash.codegen", _}, &1)) == []
     end
 
     test "notice mentions ash.codegen + ash.setup" do

@@ -5,9 +5,10 @@
 #   DATABASE_URL=ecto://postgres:postgres@127.0.0.1:5432/ash_pki_generated_app \
 #     test/integration/generated_app.sh
 #
-# Creates a throwaway Mix project in a temp directory that depends on this
-# checkout, runs the installer, generates and runs the migrations, runs the
-# tasks, and then runs test/integration/generated_app_check.exs inside the
+# Creates a throwaway Mix project in a temp directory whose only
+# dependencies are this checkout and igniter (no ash_postgres, no SAT
+# solver, no config: the installer has to bring all of that), runs the
+# installer, runs the migrations it generated, runs the tasks, and then runs test/integration/generated_app_check.exs inside the
 # app (data-layer level concurrency checks). The database named in
 # DATABASE_URL is created by the script and dropped again at the end.
 set -euo pipefail
@@ -48,24 +49,23 @@ defmodule PkiHost.MixProject do
   defp deps do
     [
       {:ash_pki, path: "$repo"},
-      {:ash_postgres, "~> 2.6"},
-      {:igniter, "~> 0.9"},
-      {:simple_sat, "~> 0.1"}
+      {:igniter, "~> 0.9"}
     ]
   end
 end
 MIX
 
-mkdir -p config
-cat > config/config.exs <<'CONFIG'
-import Config
-config :ash, default_string_length_count: :codepoints
-CONFIG
-
 mix deps.get >/dev/null
 
 step "mix ash_pki.install"
 mix ash_pki.install --yes
+
+for expected in ':ash_postgres' ':simple_sat'; do
+  grep -q "{$expected," mix.exs || { echo "installer did not add $expected"; exit 1; }
+done
+grep -q "default_string_length_count: :codepoints" config/config.exs ||
+  { echo "installer did not set default_string_length_count"; exit 1; }
+test -f priv/pki/.gitkeep || { echo "priv/pki/.gitkeep missing"; exit 1; }
 
 # Point the generated Repo at the database under test.
 cat >> config/dev.exs <<'CONFIG'
@@ -74,8 +74,9 @@ config :pki_host, PkiHost.Repo, url: System.fetch_env!("DATABASE_URL")
 config :logger, level: :warning
 CONFIG
 
-step "mix ash.codegen (must produce the four tables)"
-mix ash.codegen install_ash_pki
+step "The installer's codegen must have produced the four tables"
+ls priv/repo/migrations/*_install_ash_pki.exs >/dev/null ||
+  { echo "no migration named install_ash_pki"; exit 1; }
 for table in certificate_authorities certificates revocation_lists enrollment_tokens; do
   grep -rq "create table(:$table" priv/repo/migrations ||
     { echo "no migration creates table $table"; exit 1; }
@@ -83,6 +84,20 @@ done
 
 step "mix ash.setup"
 mix ash.setup
+
+# Every installer that composes ash_postgres.install has it queue
+# `ash.codegen initialize` again. Two migrations of that name do not run.
+step "A second ash_postgres-composing install must not add an 'initialize' migration"
+before="$(ls priv/repo/migrations | wc -l)"
+mix ash_pki.install --yes
+mix ash_postgres.install --yes
+if ls priv/repo/migrations | grep -q '_initialize'; then
+  echo "a migration named initialize was generated"; exit 1
+fi
+mix ash.codegen second_installer
+mix ash.setup
+test "$(ls priv/repo/migrations | wc -l)" = "$before" ||
+  { echo "re-running the installer generated migrations"; ls priv/repo/migrations; exit 1; }
 
 step "mix ash_pki.init"
 mix ash_pki.init --out priv/pki

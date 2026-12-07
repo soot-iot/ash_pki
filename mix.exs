@@ -78,6 +78,9 @@ defmodule AshPki.MixProject do
       {:plug, "~> 1.20"},
       {:jason, "~> 1.4"},
       {:nimble_csv, "~> 1.3"},
+      # The resources have policies, and Ash needs a SAT solver to
+      # evaluate them but depends on none itself.
+      {:simple_sat, "~> 0.1"},
       {:igniter, "~> 0.9", optional: true},
       # Optional so that it is compiled before ash_pki wherever a project
       # has it: `AshPki.Credo.NoAuthorizeFalse` only exists when Credo does.
@@ -88,7 +91,6 @@ defmodule AshPki.MixProject do
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.40", only: [:dev], runtime: false},
       {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
-      {:simple_sat, "~> 0.1", only: [:dev, :test]},
       {:sobelow, "~> 0.19", only: [:dev, :test], runtime: false},
       {:usage_rules, "~> 1.3", only: [:dev], runtime: false}
     ]

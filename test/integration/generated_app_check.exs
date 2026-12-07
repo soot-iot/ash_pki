@@ -43,9 +43,26 @@ check.(
     %{"atecc608" => 3, "optiga_trust_m" => 3}
 )
 
+# -- the CA private key stays with the signing subsystems ----------------
+check.(
+  "an admin reading a CA does not get its key descriptor",
+  match?(%Ash.ForbiddenField{}, intermediate.key_descriptor) and
+    not (inspect(intermediate, limit: :infinity, printable_limit: :infinity) =~ "PRIVATE KEY")
+)
+
+{:ok, as_issuer} = ca.get_by_name("intermediate", actor: AshPki.Actors.system(:issuer))
+
+check.(
+  "the :issuer subsystem does, and inspect redacts it",
+  match?(%{"private_key_pem" => "-----BEGIN" <> _}, as_issuer.key_descriptor) and
+    not (inspect(as_issuer, limit: :infinity, printable_limit: :infinity) =~ "PRIVATE KEY")
+)
+
 # -- mTLS against Postgres ------------------------------------------------
 device = "priv/pki/device-001.cert.pem" |> File.read!() |> X509.Certificate.from_pem!()
-plug_opts = [certificate: cert]
+# No :certificate option: the plug has to find the application's
+# resources through `config :ash_pki`.
+plug_opts = []
 
 check.(
   "issued device certificate authenticates",

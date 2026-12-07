@@ -22,6 +22,35 @@ the project adheres to semantic versioning.
   client. It now requires `trusted_proxies` and only honours the header
   on connections from those addresses.
 
+- The CA key descriptor (the private key of a `:software` CA) is no
+  longer handed to every actor that may read CA rows. A field policy on
+  `AshPki.CertificateAuthority` and on the installer-generated resource
+  shows it to the `:issuer`, `:crl_publisher` and `:trust_loader` system
+  actors only; the `:admin` role gets `%Ash.ForbiddenField{}`.
+
+### Fixed
+- `AshPki.Plug.MTLS` defaulted `:certificate` to the library's
+  ETS-backed `AshPki.Certificate` instead of the resource registered
+  under `config :ash_pki`, so a pipeline without the explicit option
+  rejected every device of an installed application. The default is now
+  `AshPki.certificate/0`, looked up per request. The same wrong default
+  is fixed in `AshPki.TrustStore` (`:certificate_authority`),
+  `AshPki.Persistence` and `AshPki.Certificate.Bulk`.
+- `mix ash_pki.install` on an application that had nothing but
+  `:ash_pki` produced code that did not compile: it now brings in
+  `:ash_postgres` (also when run directly rather than through
+  `mix igniter.install`), sets `config :ash,
+  default_string_length_count: :codepoints` unless set, and adds
+  `:simple_sat` unless a SAT solver is already a dependency.
+  `priv/pki/.gitkeep` was announced but never written.
+- `mix ash_pki.install` names the migration it generates
+  `install_ash_pki` and removes the `ash.codegen initialize` that the
+  composed `ash_postgres.install` queues on every run. Two installers
+  run one after the other each produced a migration called
+  `initialize`, which Ecto refuses to run.
+- `:simple_sat` is a regular dependency: the library's resources have
+  policies, and without a SAT solver every authorized call raised.
+
 ### Changed (breaking)
 - `mix ash_pki.install` generates an `<App>.Pki` domain that lists the
   four generated resources, points the resources at it and registers it

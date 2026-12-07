@@ -38,6 +38,18 @@ defmodule Mix.Tasks.AshPki.Install.Docs do
     You own the generated files: add attributes, actions, multitenancy,
     widen the policies.
 
+    It also sets `config :ash, default_string_length_count: :codepoints`
+    unless the application already chose a value (Ash will not compile
+    resources without one) and adds `{:simple_sat, "~> 0.1"}` unless
+    `:simple_sat` or `:picosat_elixir` is already a dependency (Ash needs
+    a SAT solver to evaluate the resources' policies).
+
+    When it generated resources, the installer finishes by running
+    `mix ash.codegen install_ash_pki`, which writes their migrations.
+    (`ash_postgres.install` would call that migration `initialize`, as
+    it does for every installer that composes it, and two migrations of
+    one name do not run.)
+
     The installer also creates `priv/pki/.gitkeep` (output directory for
     exported certificates) and imports the `:ash_pki` formatter rules.
 
@@ -74,6 +86,10 @@ if Code.ensure_loaded?(Igniter) do
         group: :ash_pki,
         example: __MODULE__.Docs.example(),
         only: nil,
+        # Fetched (and its own installer run) before this task's body, so
+        # that a project which only has `:ash_pki` ends up with the Repo
+        # the generated resources name.
+        installs: [{:ash_postgres, "~> 2.6"}],
         composes: ["ash_postgres.install"],
         schema: [yes: :boolean],
         defaults: [yes: false],
@@ -81,11 +97,18 @@ if Code.ensure_loaded?(Igniter) do
       }
     end
 
+    @codegen_name "install_ash_pki"
+
     @impl Igniter.Mix.Task
     def igniter(igniter) do
+      {igniter, missing} = missing_resources(igniter)
+
       igniter
       |> Igniter.Project.Formatter.import_dep(:ash_pki)
+      |> configure_string_length_count()
+      |> ensure_sat_solver()
       |> compose_ash_postgres()
+      |> name_codegen(missing != [])
       |> generate_consumer_resources()
       |> generate_domain()
       |> register_domain()
@@ -142,19 +165,95 @@ if Code.ensure_loaded?(Igniter) do
       )
     end
 
+    # Ash >= 3.39 refuses to compile a resource until the application
+    # has chosen how string lengths are counted, and a dependency's
+    # config is not inherited. A value the host already set is kept.
+    defp configure_string_length_count(igniter) do
+      Igniter.Project.Config.configure_new(
+        igniter,
+        "config.exs",
+        :ash,
+        [:default_string_length_count],
+        :codepoints
+      )
+    end
+
+    # The generated resources have policies, and Ash evaluates policies
+    # with a SAT solver it does not depend on itself: without one every
+    # authorized call raises "No SAT solver available". An existing
+    # choice (either solver) is left alone.
+    defp ensure_sat_solver(igniter) do
+      if Igniter.Project.Deps.has_dep?(igniter, :picosat_elixir) or
+           Igniter.Project.Deps.has_dep?(igniter, :simple_sat) do
+        igniter
+      else
+        Igniter.Project.Deps.add_dep(igniter, {:simple_sat, "~> 0.1"})
+      end
+    end
+
     defp domain_module_name(igniter), do: Igniter.Project.Module.module_name(igniter, "Pki")
 
-    # `ash_postgres.install` handles the `:ash_postgres` dep, the Repo
-    # module, the `:ecto_repos` config, and dev/test/runtime DB URLs.
-    # Threading `--yes` through keeps the install non-interactive when
-    # the parent installer is running with `-y`. The third-arg fallback
-    # is a no-op so the installer's own test suite (which runs without
-    # ash_postgres in deps) can still exercise the rest of the
-    # pipeline; in real consumer projects `ash_postgres.install` is
-    # available because the parent `mix igniter.install` resolves it.
+    # `ash_postgres.install` sets up the Repo, the `:ecto_repos` config
+    # and the dev/test/runtime database settings. Under
+    # `mix igniter.install ash_pki` the `installs:` entry in `info/2` has
+    # already put `:ash_postgres` in place. Run directly
+    # (`mix ash_pki.install`) in a project that does not have it yet,
+    # the dependency is added and fetched here first. In Igniter's test
+    # mode nothing can be fetched; the rest of the installer still runs.
     defp compose_ash_postgres(igniter) do
-      argv = if igniter.args.options[:yes], do: ["--yes"], else: []
-      Igniter.compose_task(igniter, "ash_postgres.install", argv, & &1)
+      yes? = igniter.args.options[:yes] == true
+      argv = if yes?, do: ["--yes"], else: []
+
+      cond do
+        Mix.Task.get("ash_postgres.install") ->
+          Igniter.compose_task(igniter, "ash_postgres.install", argv)
+
+        igniter.assigns[:test_mode?] ->
+          igniter
+
+        true ->
+          igniter
+          |> Igniter.Project.Deps.add_dep({:ash_postgres, "~> 2.6"}, yes?: yes?)
+          |> Igniter.apply_and_fetch_dependencies(yes: yes?, error_on_abort?: true)
+          |> Igniter.compose_task("ash_postgres.install", argv)
+      end
+    end
+
+    defp missing_resources(igniter) do
+      Enum.reduce(@resource_keys, {igniter, []}, fn key, {igniter, missing} ->
+        {exists?, igniter} =
+          Igniter.Project.Module.module_exists(igniter, consumer_module_name(igniter, key))
+
+        {igniter, if(exists?, do: missing, else: [key | missing])}
+      end)
+    end
+
+    # `ash_postgres.install` queues `mix ash.codegen initialize` every
+    # time it is composed, also when the Repo has long been set up. Run
+    # after another installer that did the same, that yields a second
+    # migration called `initialize`, and Ecto refuses to run two
+    # migrations with one name. So the `initialize` this task caused is
+    # taken out again, and the migration for the resources generated
+    # here is named after this installer. When nothing was generated
+    # here, no codegen is left queued on this task's account.
+    defp name_codegen(igniter, generated?) do
+      {codegen, others} = Enum.split_with(igniter.tasks, &match?({"ash.codegen", [_ | _]}, &1))
+
+      names =
+        codegen
+        |> Enum.flat_map(fn {_task, [name | _]} -> String.split(name, "_and_") end)
+        |> Enum.reject(&(&1 in ["initialize", @codegen_name]))
+        |> Enum.uniq()
+
+      names = if generated?, do: names ++ [@codegen_name], else: names
+
+      case names do
+        [] ->
+          %{igniter | tasks: others}
+
+        names ->
+          Igniter.add_task(%{igniter | tasks: others}, "ash.codegen", [Enum.join(names, "_and_")])
+      end
     end
 
     defp generate_consumer_resources(igniter) do
@@ -240,6 +339,24 @@ if Code.ensure_loaded?(Igniter) do
           authorize_if actor_attribute_equals(:part, :trust_loader)
           authorize_if actor_attribute_equals(:part, :issuer)
           authorize_if actor_attribute_equals(:part, :crl_publisher)
+        end
+      end
+
+      # The key descriptor of a `:software` CA holds its private key. Only
+      # the subsystems that sign or load CAs see it; for every other actor,
+      # the admin bypass above included, the field reads as
+      # `%Ash.ForbiddenField{}`.
+      field_policies do
+        private_fields :include
+
+        field_policy :key_descriptor do
+          authorize_if actor_attribute_equals(:part, :issuer)
+          authorize_if actor_attribute_equals(:part, :crl_publisher)
+          authorize_if actor_attribute_equals(:part, :trust_loader)
+        end
+
+        field_policy :* do
+          authorize_if always()
         end
       end
       """
@@ -381,11 +498,12 @@ if Code.ensure_loaded?(Igniter) do
 
     defp otp_app(igniter), do: Igniter.Project.Application.app_name(igniter)
 
+    # Igniter does not write a file without content, hence the line.
     defp create_pki_dir_placeholder(igniter) do
       Igniter.create_new_file(
         igniter,
         "priv/pki/.gitkeep",
-        "",
+        "# Output directory of `mix ash_pki.init` and `mix ash_pki.gen.cert`.\n",
         on_exists: :skip
       )
     end
@@ -410,10 +528,13 @@ if Code.ensure_loaded?(Igniter) do
 
         priv/pki/.gitkeep                            Trust material output dir
 
+      The installer runs `mix ash.codegen #{@codegen_name}` when it
+      generated resources, which writes the migrations for the four
+      tables (and, on a first install, the Postgres extensions).
+
       Next steps:
 
-        mix ash.codegen install_ash_pki   # migrations for the four tables
-        mix ash.setup
+        mix ash.setup                     # create the database, run the migrations
         mix ash_pki.init                  # bootstrap a root and an intermediate CA
 
       CAs created by `mix ash_pki.init` use the `:software` key strategy
