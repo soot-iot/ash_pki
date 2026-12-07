@@ -23,8 +23,9 @@ defmodule AshPki.Plug.MTLS do
       `{:halt_with, fn conn, reason -> conn end}`.
     * `:header_mode` — set to `{:enabled, header_name}` to read the cert
       from a header (PEM, URL-decoded) instead of the SSL connection. This
-      is the LB-termination escape hatch and emits a single startup warning;
-      only enable it on a network you fully control.
+      is the LB-termination escape hatch and logs a warning on every
+      request; only enable it on a network you fully control, behind a
+      terminator that strips the header from client requests.
 
   ## Wiring
 

@@ -12,8 +12,8 @@ defmodule AshPki.KeyStrategy.KMS do
       }
 
   Signing happens by sending the TBS digest to the KMS for signing and
-  reconstructing the cert/CRL with the returned signature. No implementation
-  in v1; deferred to Phase 6.
+  reconstructing the cert/CRL with the returned signature. Not implemented:
+  every callback returns `{:error, :not_implemented}`.
   """
   @behaviour AshPki.KeyStrategy
 

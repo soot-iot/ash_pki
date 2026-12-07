@@ -5,6 +5,31 @@ revocation lists, an enrollment-token resource, and an mTLS plug. The library
 is independent of any particular application layer — it deals in CAs, certs,
 keys, and trust stores.
 
+## Installation
+
+`ash_pki` is not published on Hex yet; depend on the repository:
+
+```elixir
+{:ash_pki, github: "soot-iot/ash_pki", branch: "main"}
+```
+
+or let the Igniter installer do the wiring (it composes
+`ash_postgres.install`, generates the four Postgres-backed resources
+described below under `lib/<app>/`, registers them under
+`config :ash_pki`, and adds `AshPki.Domain` to your `:ash_domains`):
+
+```sh
+mix igniter.install ash_pki
+```
+
+Requires Elixir 1.18+ (developed and tested on Elixir 1.20 / OTP 29) and
+Ash 3.39+. Ash requires the host application to choose how string length
+is counted; if your app does not already set it, add:
+
+```elixir
+config :ash, default_string_length_count: :codepoints
+```
+
 ## Resources you own
 
 The four PKI primitives ship as `Ash.Resource` extensions. Apply them to
@@ -58,13 +83,28 @@ defmodule MyApp.RevocationList do
 end
 ```
 
-Each resource declares its siblings in a `pki do ... end` block — that
-is the only "registry" AshPki uses. Internal changes (`issue`,
-`import_certificate`, `publish` CRL) discover their siblings through
-`AshPki.Info` introspection of the resource being acted on. There is no
-application-global config to set, and you can run multiple independent
-PKI hierarchies in the same app (e.g. one per tenant) just by writing
-multiple sets of resources.
+Each resource declares its siblings in a `pki do ... end` block.
+Internal changes (`issue`, `import_certificate`, `publish` CRL) discover
+their siblings through the generated `AshPki.Resource.*.Info` modules of
+the resource being acted on, so no application config is involved in
+resource actions and you can run multiple independent PKI hierarchies in
+the same app (e.g. one per tenant) just by writing multiple sets of
+resources.
+
+Code that is not handed a resource module needs to know which set is
+"the" PKI of the application: the `mix ash_pki.*` tasks and other
+libraries that call `AshPki.certificate_authority/0`,
+`AshPki.certificate/0`, `AshPki.revocation_list/0` or
+`AshPki.enrollment_token/0`. Those helpers read `config :ash_pki` and
+fall back to the library defaults:
+
+```elixir
+config :ash_pki,
+  certificate_authority: MyApp.CertificateAuthority,
+  certificate: MyApp.Certificate,
+  revocation_list: MyApp.RevocationList,
+  enrollment_token: MyApp.EnrollmentToken
+```
 
 The four extensions:
 
@@ -87,7 +127,10 @@ zero-configuration defaults — `AshPki.Certificate`,
 `AshPki.CertificateAuthority`, `AshPki.RevocationList`, and
 `AshPki.EnrollmentToken` — backed by `Ash.DataLayer.Ets`. Every
 extension's `pki` options default to those modules, so the defaults work
-without anyone declaring a `pki` block.
+without anyone declaring a `pki` block. The CA, certificate and CRL
+defaults carry policies that admit the library's internal
+`AshPki.Actors.System` actors and any actor with `role: :admin`;
+`AshPki.EnrollmentToken` has no authorizer.
 
 `AshPki.Plug.MTLS` terminates mTLS in front of an Ash app. It reads the
 peer cert from the SSL connection (or a configured header in
@@ -117,9 +160,14 @@ material is stored and used:
   path, key id (PKCS#11 URI), algorithm, cached public-key PEM, and the
   name of the env var holding the PIN — never the PIN itself. Key
   generation is intentionally external: provision keys with
-  `pkcs11-tool --keypairgen` (or vendor tooling) and import the
-  descriptor. SoftHSM2 works as a local test target.
-* `KMS` — interface only; implementation deferred.
+  `pkcs11-tool --keypairgen` (or vendor tooling). The signing code exists
+  but is only unit-tested for descriptor validation (no HSM in CI), and
+  there is not yet an action that registers an externally provisioned CA:
+  `create_root` / `create_intermediate` only work with `:software`.
+* `KMS` — placeholder; every callback returns `{:error, :not_implemented}`.
+
+The strategy is a per-CA attribute (`key_strategy`), not application
+config.
 
 ## Bulk import
 
@@ -160,9 +208,12 @@ openssl verify -CAfile priv/pki/root_ca.pem \
                priv/pki/device-001.cert.pem
 ```
 
-The two tasks share state across `mix` invocations via
-`priv/pki/ash_pki.json`. Deployments running against AshPostgres ignore that
-file and rely on database persistence.
+The tasks operate on the resources registered under `config :ash_pki`
+(see above). With the ETS-backed defaults nothing outlives a `mix`
+invocation, so `ash_pki.init` also writes the CAs to
+`priv/pki/ash_pki.json` and `ash_pki.gen.cert` reloads them from there.
+With a durable data layer that file is neither written nor read.
+`mix ash_pki.import_certs` is only useful against a durable data layer.
 
 ## Data layer
 
@@ -172,17 +223,28 @@ they want — the extensions are data-layer agnostic.
 
 ## Out of scope (v0.1)
 
-* HSM/PKCS#11 and KMS implementations (interfaces designed only).
-* Cross-CA federation, ACME issuance, OCSP responder, certificate
-  transparency log integration.
-* End-to-end pre-provisioned cert import with vendor-specific metadata
-  decoding.
+* A KMS key strategy, and creating CAs on PKCS#11 keys (see above).
+* Serving CRLs: `RevocationList.publish` signs and stores a CRL, but
+  there is no HTTP endpoint and issued certificates carry no CRL
+  distribution point. The mTLS plug checks revocation through the
+  certificate row's `status`, not through a CRL.
+* Enrollment: `EnrollmentToken` only mints, looks up and marks tokens
+  used; checking expiry / reuse and issuing the certificate is the
+  consuming application's job.
+* Cross-CA federation, cross-signing on rotation, ACME issuance, OCSP
+  responder, certificate transparency log integration.
+* Vendor-specific manifest decoding for pre-provisioned certs (convert
+  to the CSV shape first).
 
 ## Tests
 
 ```sh
 mix test
 ```
+
+CI additionally runs `mix deps.unlock --check-unused`, `mix deps.audit`,
+`mix format --check-formatted`, `mix compile --warnings-as-errors`,
+`mix credo --strict`, `mix sobelow` and `mix dialyzer`.
 
 Tests cover CA bootstrap, intermediate signing, leaf issuance, chain
 validation, revocation + CRL publication, the mTLS plug across
