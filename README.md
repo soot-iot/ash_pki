@@ -457,6 +457,10 @@ CI runs both of those, and additionally `mix deps.unlock --check-unused`, `mix d
 `mix format --check-formatted`, `mix compile --warnings-as-errors`,
 `mix credo --strict`, `mix sobelow` and `mix dialyzer`.
 
+The suite includes the adversarial path-validation and header-spoofing
+cases for the mTLS plug, and runs the plug behind a real TLS listener
+(`test/ash_pki/plug/mtls_tls_test.exs`).
+
 The PKCS#11 tests need SoftHSM2 and are skipped unless it is set up:
 
 ```sh

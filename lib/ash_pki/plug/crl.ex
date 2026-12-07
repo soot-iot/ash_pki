@@ -44,11 +44,10 @@ defmodule AshPki.Plug.CRL do
       when method in ["GET", "HEAD"] do
     with {:ok, ca_id, format} <- parse(file),
          {:ok, row} <- current(opts, ca_id),
-         {:ok, body, content_type} <- encode(row, format) do
+         {:ok, body} <- encode(row, format) do
       conn
-      |> put_resp_header("content-type", content_type)
       |> put_resp_header("cache-control", "public, max-age=#{max_age(row)}, must-revalidate")
-      |> send_resp(200, body)
+      |> respond(format, body)
       |> halt()
     else
       _ -> not_found(conn)
@@ -84,12 +83,18 @@ defmodule AshPki.Plug.CRL do
     end
   end
 
-  defp encode(row, "pem"), do: {:ok, row.crl_pem, "application/x-pem-file"}
+  defp encode(row, "pem"), do: {:ok, row.crl_pem}
 
   defp encode(row, "crl") do
-    with {:ok, crl} <- X509.CRL.from_pem(row.crl_pem) do
-      {:ok, X509.CRL.to_der(crl), "application/pkix-crl"}
-    end
+    with {:ok, crl} <- X509.CRL.from_pem(row.crl_pem), do: {:ok, X509.CRL.to_der(crl)}
+  end
+
+  defp respond(conn, "crl", der) do
+    conn |> put_resp_content_type("application/pkix-crl", nil) |> send_resp(200, der)
+  end
+
+  defp respond(conn, "pem", pem) do
+    conn |> put_resp_content_type("application/x-pem-file", nil) |> send_resp(200, pem)
   end
 
   # Caches may keep the CRL until it is due for replacement, but never

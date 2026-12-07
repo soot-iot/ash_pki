@@ -84,6 +84,7 @@ defmodule AshPki.MixProject do
       {:credo, "~> 1.7", optional: true, runtime: false},
 
       # Dev / test
+      {:bandit, "~> 1.8", only: [:test]},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.40", only: [:dev], runtime: false},
       {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
