@@ -132,9 +132,10 @@ defmodule Mix.Tasks.AshPki.Init do
     """)
   end
 
-  defp write!(out, name, contents) do
+  # Every file written here is PEM and ends with exactly one newline.
+  defp write!(out, name, pem) do
     path = Path.join(out, name)
-    File.write!(path, contents)
+    File.write!(path, AshPki.PKI.join_pems([pem]))
     Mix.shell().info("    wrote #{path}")
   end
 end

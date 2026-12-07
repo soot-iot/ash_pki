@@ -36,6 +36,11 @@ the project adheres to semantic versioning.
   `%Ash.ForbiddenField{}`.
 
 ### Fixed
+- `mix ash_pki.gen.cert` wrote `<name>.cert.pem` without a trailing
+  newline, so `cat <name>.cert.pem intermediate_ca.pem` put two PEM
+  blocks on one line and brokers such as Mosquitto rejected the bundle.
+  Every PEM file `mix ash_pki.gen.cert` and `mix ash_pki.init` write
+  (certificates, chains, CSRs, keys) now ends with exactly one newline.
 - `mix ash_pki.install` run again after a generated resource was
   deleted generates it again, and queued a second
   `ash.codegen install_ash_pki`: two migrations of one name, which Ecto

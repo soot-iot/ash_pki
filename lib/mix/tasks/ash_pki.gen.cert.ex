@@ -99,9 +99,13 @@ defmodule Mix.Tasks.AshPki.Gen.Cert do
 
   defp parse_san(other), do: other
 
-  defp write!(out, name, contents) do
+  # Every file written here is PEM. Each ends with exactly one newline,
+  # so that `cat client.cert.pem intermediate_ca.pem` yields a bundle
+  # whose blocks sit on their own lines (the certificate PEM comes back
+  # from a string attribute without its trailing newline).
+  defp write!(out, name, pem) do
     path = Path.join(out, name)
-    File.write!(path, contents)
+    File.write!(path, AshPki.PKI.join_pems([pem]))
     Mix.shell().info("    wrote #{path}")
   end
 end
