@@ -11,6 +11,7 @@ defmodule AshPki.Actors.System do
       anchor list.
     * `:mtls_resolver` — looks up a Certificate row by fingerprint
       during mTLS plug verification.
+    * `:enroller` — mints, looks up and consumes enrollment tokens.
 
   `:tenant_id` is set when the operation is scoped to one tenant;
   `nil` for cross-tenant flows like CRL publishing or trust-anchor
@@ -20,7 +21,7 @@ defmodule AshPki.Actors.System do
   @enforce_keys [:part]
   defstruct [:part, :tenant_id]
 
-  @type part :: :issuer | :crl_publisher | :trust_loader | :mtls_resolver
+  @type part :: :issuer | :crl_publisher | :trust_loader | :mtls_resolver | :enroller
 
   @type t :: %__MODULE__{
           part: part(),

@@ -6,7 +6,7 @@ defmodule AshPki.Actors do
 
     * `System` — an internal subsystem with no end-user, scoped by a
       `:part` atom (`:issuer`, `:crl_publisher`, `:trust_loader`,
-      `:mtls_resolver`). Library code that previously passed
+      `:mtls_resolver`, `:enroller`). Library code that previously passed
       `authorize?: false` now passes a `System` actor so policies can
       reason about which subsystem is acting.
 

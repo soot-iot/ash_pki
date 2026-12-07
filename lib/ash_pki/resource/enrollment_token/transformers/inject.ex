@@ -89,14 +89,13 @@ defmodule AshPki.Resource.EnrollmentToken.Transformers.Inject do
            ),
          {:ok, dsl_state} <-
            Builder.add_new_action(dsl_state, :update, :consume,
+             description:
+               "Claim the token: stamp used_at, but only if it is unused and unexpired. " <>
+                 "The condition is part of the write, so of several concurrent claims one wins " <>
+                 "and the rest get a stale-record error.",
              accept: [],
              require_atomic?: false,
-             changes: [
-               Builder.build_action_change(
-                 {Ash.Resource.Change.SetAttribute,
-                  attribute: :used_at, value: &DateTime.utc_now/0}
-               )
-             ]
+             changes: [Builder.build_action_change(AshPki.Changes.ConsumeEnrollmentToken)]
            ) do
       Builder.add_new_action(dsl_state, :read, :find_by_plaintext,
         arguments: [
