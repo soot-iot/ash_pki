@@ -11,6 +11,15 @@ the project adheres to semantic versioning.
   affect 3.39). The installer adds `ash_postgres ~> 2.16`. The generated-app
   CI job runs on Postgres 19.
 
+### Security
+- `mix ash_pki.init` writes a `.gitignore` into `--out` that ignores the
+  whole directory, and `mix ash_pki.gen.cert` one that ignores
+  `*.key.pem`, unless the directory has a `.gitignore` already
+  (`AshPki.OutputDir`). `priv/pki` in a project holds the server key
+  (and, with ETS-backed resources, the CA keys in `ash_pki.json`) and
+  was picked up by `git add .`. A project that already has the
+  directory gets the file by running `mix ash_pki.init` again.
+
 ### Fixed
 - `mix ash_pki.init` can be run again. A CA named `root` or
   `intermediate` that exists is reused and its PEM files rewritten, and

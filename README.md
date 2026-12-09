@@ -449,6 +449,14 @@ invocation, so `ash_pki.init` also writes the CAs to
 With a durable data layer that file is neither written nor read.
 `mix ash_pki.import_certs` is only useful against a durable data layer.
 
+The output directory holds private keys: the server key, a key per
+`ash_pki.gen.cert`, and with ETS-backed resources the CA keys in
+`ash_pki.json`. `ash_pki.init` therefore writes a `.gitignore` into it
+that ignores the whole directory, and `ash_pki.gen.cert` one that
+ignores `*.key.pem`, unless the directory already has a `.gitignore`.
+Nothing in it has to be committed: the CAs and certificates are rows in
+your database, and `ash_pki.init` writes the files again.
+
 ## Data layer
 
 The default resources use `Ash.DataLayer.Ets` so the demo and tests run

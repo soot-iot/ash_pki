@@ -21,6 +21,10 @@ defmodule Mix.Tasks.AshPki.Init do
   are also written to `<out>/ash_pki.json` for `mix ash_pki.gen.cert` to
   pick up. With a durable data layer run your migrations first.
 
+  `--out` holds private keys, so the task writes a `.gitignore` into it
+  that ignores the whole directory (see `AshPki.OutputDir`), unless the
+  directory already has one.
+
   The task can be run again. A CA named `root` or `intermediate` that
   already exists is reused, not replaced, and its PEM files are written
   out again; the server cert and key in `--out` are kept when present.
@@ -50,6 +54,10 @@ defmodule Mix.Tasks.AshPki.Init do
     validity_days = Keyword.get(opts, :validity_days, 365 * 10)
 
     File.mkdir_p!(out)
+
+    if AshPki.OutputDir.keep_out_of_git(out, :all) == :written do
+      Mix.shell().info("==> #{Path.join(out, ".gitignore")}: keeps this directory out of git")
+    end
 
     Mix.shell().info("==> Generating root CA: #{root_cn}")
 

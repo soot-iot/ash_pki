@@ -63,6 +63,8 @@ defmodule Mix.Tasks.AshPki.Gen.Cert do
     {:ok, ca} = ca_module.get_by_name(issuer_name, actor: actor)
 
     File.mkdir_p!(out)
+    # the key written below is not for version control
+    AshPki.OutputDir.keep_out_of_git(out, :keys)
 
     private = X509.PrivateKey.new_ec(:secp256r1)
     csr = X509.CSR.new(private, subject)

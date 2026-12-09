@@ -25,6 +25,19 @@ defmodule Mix.Tasks.AshPki.InitTest do
     assert File.exists?(Path.join(out, "ash_pki.json"))
   end
 
+  test "the directory is kept out of git, and a .gitignore that is there is left alone",
+       %{out: out} do
+    Mix.shell(Mix.Shell.Quiet)
+    Mix.Tasks.AshPki.Init.run(["--out", out])
+
+    ignore = Path.join(out, ".gitignore")
+    assert File.read!(ignore) =~ ~r/^\*$/m
+
+    File.write!(ignore, "server_key.pem\n")
+    Mix.Tasks.AshPki.Init.run(["--out", out])
+    assert File.read!(ignore) == "server_key.pem\n"
+  end
+
   test "the issued server cert chains through the intermediate to the root", %{out: out} do
     Mix.shell(Mix.Shell.Quiet)
     Mix.Tasks.AshPki.Init.run(["--out", out])
