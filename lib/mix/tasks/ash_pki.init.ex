@@ -19,9 +19,12 @@ defmodule Mix.Tasks.AshPki.Init do
 
   With ETS-backed resources the rows do not outlive the task, so the CAs
   are also written to `<out>/ash_pki.json` for `mix ash_pki.gen.cert` to
-  pick up, and re-running the task simply overwrites `--out`. With a
-  durable data layer run your migrations first; CA names are unique, so a
-  second run fails instead of replacing the hierarchy.
+  pick up. With a durable data layer run your migrations first.
+
+  The task can be run again. A CA named `root` or `intermediate` that
+  already exists is reused, not replaced, and its PEM files are written
+  out again; the server cert and key in `--out` are kept when present.
+  So a run that failed part-way is finished by running it once more.
   """
 
   use Mix.Task
@@ -54,41 +57,62 @@ defmodule Mix.Tasks.AshPki.Init do
     cert_module = AshPki.certificate()
     actor = AshPki.Actors.system(:issuer)
 
-    {:ok, root} =
-      ca_module.create_root(
-        "root",
-        "/CN=#{root_cn}",
-        %{validity_days: validity_days},
-        actor: actor
-      )
+    root =
+      ensure_ca!(ca_module, "root", actor, fn ->
+        ca_module.create_root(
+          "root",
+          "/CN=#{root_cn}",
+          %{validity_days: validity_days},
+          actor: actor
+        )
+      end)
 
     Mix.shell().info("==> Generating intermediate CA: #{intermediate_cn}")
 
-    {:ok, intermediate} =
-      ca_module.create_intermediate(
-        "intermediate",
-        root.id,
-        "/CN=#{intermediate_cn}",
-        %{validity_days: round(validity_days / 2)},
-        actor: actor
+    intermediate =
+      ensure_ca!(ca_module, "intermediate", actor, fn ->
+        ca_module.create_intermediate(
+          "intermediate",
+          root.id,
+          "/CN=#{intermediate_cn}",
+          %{validity_days: round(validity_days / 2)},
+          actor: actor
+        )
+      end)
+
+    server_files = ["server_cert.pem", "server_chain.pem", "server_key.pem"]
+
+    if Enum.all?(server_files, &File.exists?(Path.join(out, &1))) do
+      Mix.shell().info("==> Server cert: kept the one in #{out}")
+    else
+      Mix.shell().info("==> Generating server cert: CN=#{server_cn}")
+      server_key = X509.PrivateKey.new_ec(:secp256r1)
+      server_csr_pem = server_key |> X509.CSR.new("/CN=#{server_cn}") |> X509.CSR.to_pem()
+
+      server_cert =
+        case cert_module.issue(
+               intermediate.id,
+               server_csr_pem,
+               %{template: :server, validity_days: 365, subject_alt_names: [server_cn]},
+               actor: actor
+             ) do
+          {:ok, cert} ->
+            cert
+
+          {:error, error} ->
+            Mix.raise("Could not issue the server cert:\n\n#{Exception.message(error)}")
+        end
+
+      write!(out, "server_cert.pem", AshPki.PKI.join_pems([server_cert.certificate_pem]))
+
+      write!(
+        out,
+        "server_chain.pem",
+        AshPki.PKI.join_pems([server_cert.certificate_pem, intermediate.certificate_pem])
       )
 
-    Mix.shell().info("==> Generating server cert: CN=#{server_cn}")
-    server_key = X509.PrivateKey.new_ec(:secp256r1)
-    server_csr = X509.CSR.new(server_key, "/CN=#{server_cn}")
-    server_csr_pem = X509.CSR.to_pem(server_csr)
-
-    {:ok, server_cert} =
-      cert_module.issue(
-        intermediate.id,
-        server_csr_pem,
-        %{
-          template: :server,
-          validity_days: 365,
-          subject_alt_names: [server_cn]
-        },
-        actor: actor
-      )
+      write!(out, "server_key.pem", X509.PrivateKey.to_pem(server_key))
+    end
 
     if AshPki.Persistence.ephemeral?(ca_module) do
       AshPki.Persistence.dump!(out, certificate_authority: ca_module)
@@ -97,15 +121,6 @@ defmodule Mix.Tasks.AshPki.Init do
 
     write!(out, "root_ca.pem", AshPki.PKI.join_pems([root.certificate_pem]))
     write!(out, "intermediate_ca.pem", AshPki.PKI.join_pems([intermediate.certificate_pem]))
-    write!(out, "server_cert.pem", AshPki.PKI.join_pems([server_cert.certificate_pem]))
-
-    write!(
-      out,
-      "server_chain.pem",
-      AshPki.PKI.join_pems([server_cert.certificate_pem, intermediate.certificate_pem])
-    )
-
-    write!(out, "server_key.pem", X509.PrivateKey.to_pem(server_key))
 
     write!(
       out,
@@ -133,6 +148,46 @@ defmodule Mix.Tasks.AshPki.Init do
   end
 
   # Every file written here is PEM and ends with exactly one newline.
+  # A CA that is already there is reused, so the task can be run again:
+  # after a failure part-way, or to write the PEM files out once more.
+  defp ensure_ca!(ca_module, name, actor, create) do
+    case ca_module.get_by_name(name, actor: actor) do
+      {:ok, %{} = ca} ->
+        Mix.shell().info("    exists, reusing the CA named #{inspect(name)}")
+        ca
+
+      {:ok, nil} ->
+        create_ca!(name, create)
+
+      {:error, error} ->
+        if not_found?(error) do
+          create_ca!(name, create)
+        else
+          Mix.raise("""
+          Could not look up the CA #{inspect(name)} in #{inspect(ca_module)}:
+
+          #{Exception.message(error)}
+
+          With a database-backed resource, run your migrations first.
+          """)
+        end
+    end
+  end
+
+  defp create_ca!(name, create) do
+    case create.() do
+      {:ok, ca} ->
+        ca
+
+      {:error, error} ->
+        Mix.raise("Could not create the CA #{inspect(name)}:\n\n#{Exception.message(error)}")
+    end
+  end
+
+  defp not_found?(%Ash.Error.Invalid{errors: errors}), do: Enum.any?(errors, &not_found?/1)
+  defp not_found?(%Ash.Error.Query.NotFound{}), do: true
+  defp not_found?(_), do: false
+
   defp write!(out, name, pem) do
     path = Path.join(out, name)
     File.write!(path, AshPki.PKI.join_pems([pem]))

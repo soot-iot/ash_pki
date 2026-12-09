@@ -59,6 +59,39 @@ defmodule Mix.Tasks.AshPki.InitTest do
     end
   end
 
+  test "a second run reuses the CAs and keeps the server key", %{out: out} do
+    Mix.shell(Mix.Shell.Quiet)
+    Mix.Tasks.AshPki.Init.run(["--out", out])
+    root = File.read!(Path.join(out, "root_ca.pem"))
+    key = File.read!(Path.join(out, "server_key.pem"))
+    File.rm!(Path.join(out, "intermediate_ca.pem"))
+
+    Mix.Tasks.AshPki.Init.run(["--out", out])
+
+    assert {:ok, cas} = Ash.read(AshPki.certificate_authority(), authorize?: false)
+    assert cas |> Enum.map(& &1.name) |> Enum.sort() == ["intermediate", "root"]
+    assert File.read!(Path.join(out, "root_ca.pem")) == root
+    assert File.read!(Path.join(out, "server_key.pem")) == key
+    assert File.exists?(Path.join(out, "intermediate_ca.pem"))
+  end
+
+  test "a run that stopped after the root CA is finished by running again", %{out: out} do
+    Mix.shell(Mix.Shell.Quiet)
+    actor = AshPki.Actors.system(:issuer)
+
+    {:ok, root} =
+      AshPki.certificate_authority().create_root("root", "/CN=Earlier Root", %{}, actor: actor)
+
+    Mix.Tasks.AshPki.Init.run(["--out", out])
+
+    assert {:ok, cas} = Ash.read(AshPki.certificate_authority(), authorize?: false)
+    assert cas |> Enum.map(& &1.name) |> Enum.sort() == ["intermediate", "root"]
+    assert File.read!(Path.join(out, "root_ca.pem")) =~ String.trim(root.certificate_pem)
+
+    assert {:ok, [_, _]} =
+             out |> Path.join("trust_bundle.pem") |> File.read!() |> AshPki.PKI.parse_chain()
+  end
+
   test "join_pems/1 ends every block with exactly one newline" do
     cert = fn cn ->
       X509.PrivateKey.new_ec(:secp256r1)

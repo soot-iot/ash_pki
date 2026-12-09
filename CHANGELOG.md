@@ -6,6 +6,14 @@ the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Fixed
+- `mix ash_pki.init` can be run again. A CA named `root` or
+  `intermediate` that exists is reused and its PEM files rewritten, and
+  the server cert and key in `--out` are kept. A run that stopped
+  after the root CA used to leave a project where every later run
+  failed with a `MatchError` on "has already been taken". Failures are
+  reported as a message, not a `MatchError`.
+
 ### Security
 - `Certificate.issue` takes a `:subject` argument that replaces the
   subject the CSR asks for (`KeyStrategy.sign_csr/4` option `:subject`,
