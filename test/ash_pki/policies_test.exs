@@ -215,6 +215,24 @@ defmodule AshPki.PoliciesTest do
       assert {:ok, ^leaf} =
                Ash.get(AshPki.Certificate, leaf.id, actor: Actors.admin())
     end
+
+    test "admin can revoke, with a reason", %{leaf: leaf} do
+      assert {:ok, revoked} =
+               AshPki.Certificate.revoke(leaf, %{reason: :key_compromise}, actor: Actors.admin())
+
+      assert revoked.status == :revoked
+      assert revoked.revocation_reason == :key_compromise
+      assert %DateTime{} = revoked.revoked_at
+    end
+
+    test "nobody else outside the allow list can revoke", %{leaf: leaf} do
+      for actor <- [nil, %{role: :viewer}, Actors.system(:trust_loader)] do
+        assert {:error, %Ash.Error.Forbidden{}} =
+                 AshPki.Certificate.revoke(leaf, %{reason: :key_compromise}, actor: actor)
+      end
+
+      assert %{status: :active} = Ash.get!(AshPki.Certificate, leaf.id, authorize?: false)
+    end
   end
 
   describe "AshPki.RevocationList" do
