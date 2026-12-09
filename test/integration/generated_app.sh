@@ -114,9 +114,12 @@ for bundle in server_chain.pem trust_bundle.pem; do
 done
 openssl verify -CAfile priv/pki/trust_bundle.pem priv/pki/server_cert.pem
 
-step "mix ash_pki.init a second time must fail (CA names are unique), not duplicate"
-if mix ash_pki.init --out priv/pki >/dev/null 2>&1; then
-  echo "second ash_pki.init succeeded"; exit 1
+step "mix ash_pki.init a second time reuses the CAs and keeps the server key"
+before=$(cat priv/pki/root_ca.pem priv/pki/intermediate_ca.pem priv/pki/server_key.pem | sha256sum)
+mix ash_pki.init --out priv/pki >/dev/null
+after=$(cat priv/pki/root_ca.pem priv/pki/intermediate_ca.pem priv/pki/server_key.pem | sha256sum)
+if [ "$before" != "$after" ]; then
+  echo "second ash_pki.init replaced the hierarchy or the server key"; exit 1
 fi
 
 step "mix ash_pki.gen.cert (separate BEAM: the CAs must come from Postgres)"
