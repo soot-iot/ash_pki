@@ -31,7 +31,7 @@ default_string_length_count: :codepoints` if your application has not
 chosen a value.
 
 Requires Elixir 1.18+ (developed and tested on Elixir 1.20 / OTP 29) and
-Ash 3.39+. Ash requires the host application to choose how string length
+Ash 3.40+. Ash requires the host application to choose how string length
 is counted; without the installer, add:
 
 ```elixir

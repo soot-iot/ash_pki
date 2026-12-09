@@ -73,7 +73,7 @@ defmodule AshPki.MixProject do
 
   defp deps do
     [
-      {:ash, "~> 3.39"},
+      {:ash, "~> 3.40"},
       {:x509, "~> 0.9"},
       {:plug, "~> 1.20"},
       {:jason, "~> 1.4"},

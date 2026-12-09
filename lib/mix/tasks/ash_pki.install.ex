@@ -89,7 +89,7 @@ if Code.ensure_loaded?(Igniter) do
         # Fetched (and its own installer run) before this task's body, so
         # that a project which only has `:ash_pki` ends up with the Repo
         # the generated resources name.
-        installs: [{:ash_postgres, "~> 2.6"}],
+        installs: [{:ash_postgres, "~> 2.16"}],
         composes: ["ash_postgres.install"],
         schema: [yes: :boolean],
         defaults: [yes: false],
@@ -213,7 +213,7 @@ if Code.ensure_loaded?(Igniter) do
 
         true ->
           igniter
-          |> Igniter.Project.Deps.add_dep({:ash_postgres, "~> 2.6"}, yes?: yes?)
+          |> Igniter.Project.Deps.add_dep({:ash_postgres, "~> 2.16"}, yes?: yes?)
           |> Igniter.apply_and_fetch_dependencies(yes: yes?, error_on_abort?: true)
           |> Igniter.compose_task("ash_postgres.install", argv)
       end
