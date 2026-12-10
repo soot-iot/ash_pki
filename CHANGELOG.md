@@ -6,6 +6,13 @@ the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Changed
+- The primary `:read` action of `Certificate` supports offset pagination
+  (countable, not required): a caller that passes `page:` gets a
+  page and can ask for the count, everyone else gets every row as
+  before. A table over the resource (`soot_admin`) now reads one page
+  instead of the whole fleet.
+
 ### Dependencies
 - `ash ~> 3.40` (3.40.1 fixes CVE-2026-118894 and CVE-2026-141127, which
   affect 3.39). The installer adds `ash_postgres ~> 2.16`. The generated-app

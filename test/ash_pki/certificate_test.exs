@@ -26,6 +26,19 @@ defmodule AshPki.CertificateTest do
              :public_key.pkix_path_validation(X509.Certificate.to_der(root_cert), chain, [])
   end
 
+  test "the primary read can be paged and counted, and need not be", ctx do
+    for n <- 1..5, do: Factories.issue_cert!(ctx.intermediate.id, "/CN=page-#{n}")
+
+    query = Ash.Query.sort(AshPki.Certificate, subject_dn: :asc)
+
+    assert length(Ash.read!(query, authorize?: false)) == 5
+
+    page = Ash.read!(query, authorize?: false, page: [limit: 2, offset: 2, count: true])
+    assert Enum.map(page.results, & &1.subject_dn) == ["/CN=page-3", "/CN=page-4"]
+    assert page.count == 5
+    assert page.more?
+  end
+
   describe "issue with a :subject" do
     test "the subject replaces what the CSR asks for; key and SANs are unaffected", ctx do
       {private, _csr, csr_pem} = Factories.fresh_keypair_and_csr("/O=someone-else/CN=victim")

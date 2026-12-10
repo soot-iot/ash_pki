@@ -137,8 +137,19 @@ defmodule AshPki.Resource.Certificate.Transformers.Inject do
     )
   end
 
+  # The primary read can be paged, but does not have to be: a caller
+  # that passes no `page:` gets every row as before, one that does (a
+  # table of a fleet's certificates) reads a page and can ask for the count.
+  defp read_pagination do
+    Builder.build_pagination(offset?: true, countable: true, required?: false)
+  end
+
   defp add_actions(dsl_state) do
-    with {:ok, dsl_state} <- Builder.add_new_action(dsl_state, :read, :read, primary?: true),
+    with {:ok, dsl_state} <-
+           Builder.add_new_action(dsl_state, :read, :read,
+             primary?: true,
+             pagination: read_pagination()
+           ),
          {:ok, dsl_state} <-
            Builder.add_new_action(dsl_state, :destroy, :destroy, primary?: true),
          {:ok, dsl_state} <-
